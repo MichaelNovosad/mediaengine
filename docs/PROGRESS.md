@@ -156,6 +156,15 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-03 **A background behind the subtitles the engine draws** (the app's owner, 2026-12-02: "it'd be good to have a background for
+  them"). `SubtitleAppearance.background` (`.none`, `.shaded`, `.solid`); `ASSRenderCore.setAppearance` draws it as libass's BorderStyle 4
+  (one box behind all the lines of an event, in BackColour: black at about 62 % (`0x60` clear) or opaque, reaching 3 past the lines and
+  outlined 0.6, both in a script 288 high, scaled by libass) through the selective override's border bits beside its colours. libass
+  replaces a line's four colours together, so with a box and no colour of its own the text is white (said in the type's DocC). Like the
+  colour it applies to lines that look like dialogue; signs, karaoke and picture subtitles keep their look. Read in libass 0.17.5's
+  `ass_render.c` (`add_background`, the override bits) before building. **Evidence:** `SubtitleAppearanceTests.background` (solid: the box
+  reaches past the letters on every side and is opaque throughout; shaded: most of the box part clear; white text without a colour, yellow
+  with one; none gives the letters' own bounds back) and the suite's other four tests pass. **Not looked at** by eye on a film.
 - 2026-11-25 **The local server listens again after the system took its socket** (the app's owner: "after about 30 minutes in the
   background a film won't continue until it is restarted"). iOS may take the listening sockets of an app that stays suspended (Apple's
   TN2277, "Networking and Multitasking"); AVPlayer then reaches nothing at the item's address. `LoopbackServer` now watches its listener

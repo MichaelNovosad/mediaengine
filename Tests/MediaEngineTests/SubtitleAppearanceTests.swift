@@ -5,7 +5,7 @@ import Testing
 
 private let frameSize = CGSize(width: 960, height: 540)
 
-@Suite("Subtitle size and colour")
+@Suite("Subtitle size, colour and background")
 struct SubtitleAppearanceTests {
     private func renderer() async throws -> (PlaybackSession, SubtitleRenderer) {
         let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
@@ -61,6 +61,42 @@ struct SubtitleAppearanceTests {
         #expect(count(tinted, where: dark) > 100, "the outline is still dark")
         renderer.appearance = .standard
         #expect(count(shot(renderer), where: white) > 200)
+    }
+
+    @Test("a background puts one box behind the lines, shaded or solid, the text white unless a colour is chosen; none gives the file's look back")
+    func background() async throws {
+        let (session, renderer) = try await renderer()
+        defer { renderer.close(); session.close() }
+        let white = { (r: Int, g: Int, b: Int) in r > 235 && g > 235 && b > 235 }
+        let yellow = { (r: Int, g: Int, b: Int) in abs(r - 0xFF) < 12 && abs(g - 0xD5) < 12 && abs(b - 0x4F) < 12 }
+        let plain = shot(renderer)
+        let letters = try #require(plain.bounds())
+        #expect(plain.fill < 0.7, "letters with an outline leave most of their box clear")
+
+        renderer.appearance = SubtitleAppearance(background: .solid)
+        let solid = shot(renderer)
+        let box = try #require(solid.bounds())
+        #expect(box.minX < letters.minX - 4 && box.maxX > letters.maxX + 4 && box.minY < letters.minY - 4 && box.maxY > letters.maxY + 4,
+                "the box reaches past the letters: letters \(letters), box \(box)")
+        #expect(solid.fill > 0.98, "solid: the whole box is opaque")
+        #expect(solid.count(alphaIn: 140...180) < 50, "solid: nothing part clear")
+        #expect(count(solid, where: white) > 200, "the text is white without a colour of its own")
+
+        renderer.appearance = SubtitleAppearance(background: .shaded)
+        let shaded = shot(renderer)
+        let shadedBox = try #require(shaded.bounds())
+        let area = (shadedBox.maxX - shadedBox.minX + 1) * (shadedBox.maxY - shadedBox.minY + 1)
+        #expect(shaded.count(alphaIn: 140...180) > area / 2, "shaded: most of the box lets the picture through")
+        #expect(count(shaded, where: white) > 200)
+
+        renderer.appearance = SubtitleAppearance(color: 0xFFD54F, background: .shaded)
+        let tinted = shot(renderer)
+        #expect(count(tinted, where: yellow) > 200 && count(tinted, where: white) == 0, "a chosen colour over the box")
+
+        renderer.appearance = .standard
+        let again = try #require(shot(renderer).bounds())
+        #expect(again.minX == letters.minX && again.maxX == letters.maxX && again.minY == letters.minY && again.maxY == letters.maxY)
+        #expect(!SubtitleAppearance(background: .shaded).isStandard)
     }
 
     @Test("a delay moves the subtitles later or earlier, and taking it away puts them back")

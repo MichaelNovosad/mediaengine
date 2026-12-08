@@ -163,6 +163,14 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-08 **A subtitle box in any colour, and a sample line for a preview** (the app's owner, Part 2: Subtitle Style with any colour
+  for the text and the background, shown as during playback). `SubtitleAppearance.box` (`0xRRGGBBAA`: colour and how opaque; a wholly
+  clear one is none); `Background` stays as presets of it (`.shaded` black at 0x9F, `.solid` opaque) and
+  `init(scale:color:background:)` keeps its callers; `ASSRenderCore` turns the box into libass's `BackColour`
+  (`libassColour`: the last byte inverted), the presets byte for byte as before. `SubtitleRenderer.sample(_:)`: one plain line at every
+  time, drawn by libass as a film's text subtitle, for the app's Subtitle Style preview. Evidence: `SubtitleAppearanceTests.boxColour`
+  (an opaque blue box, a half-clear yellow one, measured in the pixels) and `.sample` (bottom middle, shown at every time, twice the
+  size, the colour, a solid box); the appearance, overlay and golden-frame suites pass (16 tests, the 8 golden frames unchanged).
 - 2026-12-08 **Engine tests for files with past bugs, a troubled server, and two faults it found** (the app's owner, Part 1: the
   app's `docs/PLAN_2026-12-04_CHECKS.md` §1 and §2). New suites: `HLSPlaylistTests` (the sound-only variant names its audio group;
   every track in its group; gaps), `MatroskaSeekerTests` (a film-sized cluster stream made in memory: the last real cluster at or before

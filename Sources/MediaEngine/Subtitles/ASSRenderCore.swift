@@ -125,7 +125,7 @@ final class ASSRenderCore {
     /// The viewer's size and colour over the file's styling (see ``SubtitleAppearance``). The next frame is drawn again.
     func setAppearance(_ appearance: SubtitleAppearance) {
         ass_set_font_scale(renderer, appearance.scale)
-        if appearance.color != nil || appearance.background != .none {
+        if appearance.color != nil || appearance.box != nil {
             // libass colours are 0xRRGGBBAA with the last byte the transparency: 0 is opaque. The outline stays black and the shadow half clear,
             // like the style the engine gives plain text cues. A background is libass's BorderStyle 4: one box behind all the lines of an
             // event, in BackColour, reaching `Shadow` past them; the override's sizes count for a script 288 high and libass scales them.
@@ -136,9 +136,9 @@ final class ASSRenderCore {
             style.PrimaryColour = text
             style.SecondaryColour = text
             style.OutlineColour = 0x0000_0000
-            style.BackColour = Self.backColour(appearance.background)
+            style.BackColour = appearance.box.map(Self.libassColour) ?? Self.shadowColour
             var bits = ASS_OVERRIDE_BIT_COLORS.rawValue
-            if appearance.background != .none {
+            if appearance.box != nil {
                 style.BorderStyle = 4
                 style.Outline = Self.boxOutline
                 style.Shadow = Self.boxPadding
@@ -159,14 +159,11 @@ final class ASSRenderCore {
     /// How far the box reaches past the lines, at 288 (about 11 pixels at 1080).
     static let boxPadding = 3.0
 
-    /// `BackColour` for a background: the shadow's half-clear black without one, black at about 62 % or opaque with one.
-    static func backColour(_ background: SubtitleAppearance.Background) -> UInt32 {
-        switch background {
-        case .none: 0x0000_0080
-        case .shaded: 0x0000_0060
-        case .solid: 0x0000_0000
-        }
-    }
+    /// `BackColour` without a box: the shadow's half-clear black.
+    static let shadowColour: UInt32 = 0x0000_0080
+
+    /// A colour as libass takes it (`0xRRGGBBTT`, the last byte how clear) from `0xRRGGBBAA` (the last byte how opaque).
+    static func libassColour(_ rgba: UInt32) -> UInt32 { rgba & 0xFFFF_FF00 | (0xFF - rgba & 0xFF) }
 
     /// Draws the subtitles shown at `milliseconds` into one picture of `width` x `height` pixels, or `nil` when
     /// nothing is shown. `changed` is false when the result is exactly what the previous call at the same size returned.

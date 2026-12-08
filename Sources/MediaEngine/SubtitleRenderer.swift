@@ -313,3 +313,14 @@ public final class SubtitleRenderer: @unchecked Sendable {
         }
     }
 }
+
+extension SubtitleRenderer {
+    /// One plain line, shown at every time, drawn as the engine draws a film's text subtitles (its plain style: Helvetica with a dark
+    /// outline, at the bottom in the middle) with the renderer's ``appearance``: a preview of the look a person chooses, without a film.
+    /// Pass the frame the picture would have to ``frame(at:size:)``. `nil` when libass does not start.
+    public static func sample(_ text: String) -> SubtitleRenderer? {
+        let script = CueScript.script(cues: [SubtitleCue(start: 0, end: 86_400, text: text)])
+        guard let backend = ASSBackend(script: Data(script.utf8), fonts: [], videoSize: nil) else { return nil }
+        return SubtitleRenderer(backend: backend, loader: nil, cancellation: CancellationFlag(), offset: { 0 })
+    }
+}

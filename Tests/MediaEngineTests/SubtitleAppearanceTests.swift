@@ -99,6 +99,46 @@ struct SubtitleAppearanceTests {
         #expect(!SubtitleAppearance(background: .shaded).isStandard)
     }
 
+    @Test("a box in any colour and opacity: the presets are black boxes, a clear one is none")
+    func boxColour() async throws {
+        let (session, renderer) = try await renderer()
+        defer { renderer.close(); session.close() }
+        #expect(SubtitleAppearance.Background.shaded.box == 0x0000_009F && SubtitleAppearance.Background.solid.box == 0x0000_00FF)
+        #expect(SubtitleAppearance(background: .none).box == nil && SubtitleAppearance(box: 0x2060_C000).box == nil, "a wholly clear box is none")
+        #expect(ASSRenderCore.libassColour(0x0000_009F) == 0x0000_0060 && ASSRenderCore.libassColour(0x0000_00FF) == 0, "the presets draw as before")
+
+        renderer.appearance = SubtitleAppearance(box: 0x2060_C0FF)
+        let blue = shot(renderer)
+        let box = try #require(blue.bounds())
+        let corner = blue.color(box.minX + 2, box.minY + 2)
+        #expect(abs(corner.r - 0x20) < 8 && abs(corner.g - 0x60) < 8 && abs(corner.b - 0xC0) < 8 && corner.a > 250, "an opaque blue box: \(corner)")
+
+        renderer.appearance = SubtitleAppearance(color: 0x111111, box: 0xF0E0_4080)
+        let half = shot(renderer)
+        let halfBox = try #require(half.bounds(threshold: 100))
+        let inside = half.color(halfBox.minX + 2, halfBox.minY + 2)
+        #expect(abs(inside.a - 0x80) < 12 && abs(inside.r - 0xF0) < 10 && abs(inside.g - 0xE0) < 10, "a half-clear yellow box: \(inside)")
+        #expect(!SubtitleAppearance(box: 0x0000_00FF).isStandard)
+    }
+
+    @Test("a sample line without a film: drawn by libass at the bottom in the middle, in the chosen look")
+    func sample() throws {
+        let renderer = try #require(SubtitleRenderer.sample("Subtitles will look like this."))
+        defer { renderer.close() }
+        let plain = Shot(renderer.frame(at: 1, size: frameSize))
+        let letters = try #require(plain.bounds())
+        #expect(letters.minY > Int(frameSize.height) * 3 / 4, "near the bottom: \(letters)")
+        #expect(abs((letters.minX + letters.maxX) / 2 - Int(frameSize.width) / 2) < 20, "in the middle: \(letters)")
+        #expect(!renderer.frame(at: 3_600, size: frameSize).images.isEmpty, "shown at every time")
+
+        renderer.appearance = SubtitleAppearance(scale: 2, color: 0xFFD54F, background: .solid)
+        let styled = Shot(renderer.frame(at: 1, size: frameSize))
+        let big = try #require(styled.bounds())
+        #expect(big.maxX - big.minX > letters.maxX - letters.minX + 100, "twice the size: \(big) against \(letters)")
+        #expect(count(styled, where: { r, g, b in abs(r - 0xFF) < 12 && abs(g - 0xD5) < 12 && abs(b - 0x4F) < 12 }) > 200, "yellow text")
+        #expect(styled.fill > 0.98, "on a solid box")
+    }
+
     @Test("a delay moves the subtitles later or earlier, and taking it away puts them back")
     func delay() async throws {
         let (session, renderer) = try await renderer()          // the line is on screen from 1 s to 5 s

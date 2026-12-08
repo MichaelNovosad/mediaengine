@@ -21,6 +21,14 @@ final class FormatContext {
 
     deinit { close() }
 
+    /// Forgets a failed read before the reader moves to another place: an error belongs to the read that met it. Kept, a source
+    /// that failed once (a server that dropped out for a moment) turned every later end of the file into that error, and FFmpeg's
+    /// I/O context reported its old error instead of the end, so the last piece of a film could not be built again.
+    func clearReadFailure() {
+        bridge.failure.withLock { $0 = nil }
+        io?.pointee.error = 0
+    }
+
     func close() {
         guard !closed else { return }
         closed = true

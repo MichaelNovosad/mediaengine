@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Something the engine can open: a file, a web address, or any ``ByteSource``.
 ///
@@ -66,7 +67,16 @@ public struct MediaSource: Sendable {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(returning: (try? AttachmentReader.read(attachments, from: source, cancellation: cancellation)) ?? [:])
+                    do {
+                        continuation.resume(returning: try AttachmentReader.read(attachments, from: source, cancellation: cancellation))
+                    } catch {
+                        // Without them ASS subtitles are drawn in system fonts.
+                        if !cancellation.isCancelled {
+                            Logger(subsystem: "dev.mediaengine", category: "player")
+                                .notice("Attachments (fonts, cover) could not be read: \(String(describing: error), privacy: .public)")
+                        }
+                        continuation.resume(returning: [:])
+                    }
                 }
             }
         } onCancel: {

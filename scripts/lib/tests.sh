@@ -7,9 +7,11 @@
 #   unit      everything except the real-time suites: fast, parallel, deterministic
 #   playback  the real-time AVPlayer suites alone, so load from other tests cannot starve them
 #   isolated  timing, memory and descriptor measurements (ExclusiveTests), which need the process to themselves
-# A suite that waits for AVPlayer belongs in PLAYBACK_SUITES (match the Swift type name).
+# A suite that waits for AVPlayer belongs in PLAYBACK_SUITES (match the Swift type name), and so does one that decodes with
+# AVAssetReader: on macOS 27.2 several readers decoding at once in one test process stop for good inside AVFoundation
+# (copyNextSampleBuffer waits forever), while one after another they pass.
 
-PLAYBACK_SUITES='AVPlayerEndToEndTests|SoftwareControllerPlaybackTests|SoftwarePipelineTests|InterlacedPlaybackTests|LegacyContainerPlaybackTests|ExternalAudioPlaybackTests|ExternalSubtitlePlayerTests|PlayListPlaybackTests|TrackSelectionTests|SoundProcessorPlaybackTests'
+PLAYBACK_SUITES='AVPlayerEndToEndTests|SoftwareControllerPlaybackTests|SoftwarePipelineTests|SoftwarePipelineServerTests|InterlacedPlaybackTests|LegacyContainerPlaybackTests|ExternalAudioPlaybackTests|ExternalSubtitlePlayerTests|PlayListPlaybackTests|TrackSelectionTests|SoundProcessorPlaybackTests|RemuxTests|SoundProcessorTests'
 
 # Warnings that come from Xcode's own tooling, not from our code.
 IGNORABLE_WARNINGS='Metadata extraction skipped'

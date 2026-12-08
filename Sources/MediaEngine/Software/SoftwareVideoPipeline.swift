@@ -91,7 +91,12 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
     private let statistics = Mutex(Statistics())
     private let hook = Mutex<(@Sendable (DecodedFrame) -> Void)?>(nil)
     private let endHandler = Mutex<(@Sendable () -> Void)?>(nil)
+    private let failureHandler = Mutex<(@Sendable (MediaError) -> Void)?>(nil)
     private let task = Mutex<Task<Void, Never>?>(nil)
+    /// A read that fails (a server that dropped out) is tried again this many times in a row, after `retryWait` each, from just
+    /// after the last picture; then the pipeline reports a failure.
+    private let readRetries: Int
+    private let retryWait: Duration
     /// Enhanced Quality: wanted or not, and the scaler (made when first wanted; used only by the feeding task).
     private let enhancing = Mutex(false)
     private let enhancer = PictureEnhancer()
@@ -102,7 +107,9 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
     }
 
     @MainActor
-    init(reader: PacketReader, stream: Int, frameRate: Double?) throws {
+    init(reader: PacketReader, stream: Int, frameRate: Double?, readRetries: Int = 20, retryWait: Duration = .milliseconds(500)) throws {
+        self.readRetries = readRetries
+        self.retryWait = retryWait
         layer = AVSampleBufferDisplayLayer()
         synchronizer = AVSampleBufferRenderSynchronizer()
         sink = Sink(renderer: layer.sampleBufferRenderer, synchronizer: synchronizer)
@@ -128,6 +135,9 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
     /// Called once when the stream has no more pictures.
     func onEnd(_ handler: (@Sendable () -> Void)?) { endHandler.withLock { $0 = handler } }
 
+    /// Called once when the file could not be read again after ``readRetries`` tries: the pictures stop there (not an end).
+    func onFailure(_ handler: (@Sendable (MediaError) -> Void)?) { failureHandler.withLock { $0 = handler } }
+
     /// Starts feeding at `time`: decoding begins at the keyframe before it, pictures from `time` on are shown (the first
     /// one at once, so a paused player shows the picture it was moved to). Whatever was queued is thrown away first.
     func start(at time: Double) async {
@@ -136,10 +146,20 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
         let discardBefore = max(time, 0)
         decoder.flush()
         let began = ContinuousClock.now
-        if discardBefore <= 0 { try? reader.rewind() } else { try? reader.seek(stream: stream, to: reader.timeBase(stream).ticks(seconds: discardBefore)) }
+        // A place that cannot be reached now (a server that dropped out) is reached by the feeding task, as after a failed read:
+        // reading on from where the reader was would show the pictures of the old place.
+        var placed = true
+        do {
+            if discardBefore <= 0 { try reader.rewind() } else { try reader.seek(stream: stream, to: reader.timeBase(stream).ticks(seconds: discardBefore)) }
+        } catch {
+            placed = false
+        }
         reader.limit(to: [stream])
         let positioned = ContinuousClock.now - began
-        let feeding = Task.detached(priority: .userInitiated) { [self] in await feed(from: discardBefore, began: began, positioned: positioned) }
+        let unplaced = !placed
+        let feeding = Task.detached(priority: .userInitiated) { [self] in
+            await feed(from: discardBefore, began: began, positioned: positioned, unplaced: unplaced)
+        }
         task.withLock { $0 = feeding }
     }
 
@@ -159,11 +179,17 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
 
     // MARK: The feeding task
 
-    private func feed(from discardBefore: Double, began: ContinuousClock.Instant, positioned: Duration) async {
+    private func feed(from start: Double, began: ContinuousClock.Instant, positioned: Duration, unplaced: Bool) async {
         var first = true
         var formatDescription: CMVideoFormatDescription?
         var sentEnd = false
         var packetsBeforeFirst = 0
+        var discardBefore = start
+        /// The last picture handed to the layer, and after a failed read the place to go on from (pictures up to it are not shown again).
+        var lastQueued: Double?
+        var shownUpTo = -Double.infinity
+        var failures = 0
+        var repositioning = unplaced
         while !Task.isCancelled {
             // The next picture at or after the seek target, in presentation order.
             var next: DecodedFrame?
@@ -173,12 +199,42 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
                 let skipped = decoder.takeSkippedLate()
                 if skipped > 0 { statistics.withLock { $0.decoded += skipped; $0.dropped += skipped } }
                 if let frame {
-                    if frame.time + frame.duration / 2 >= discardBefore { next = frame }
+                    if frame.time + frame.duration / 2 >= discardBefore, frame.time > shownUpTo { next = frame }
                     continue
                 }
                 if first { packetsBeforeFirst += 1 }
                 if sentEnd { break }
-                guard let packet = try? reader.next() else { sentEnd = true; decoder.send(nil); continue }
+                let packet: MediaPacket?
+                do {
+                    if repositioning {
+                        // As ``start(at:)``: from the very start the file is opened again (a seek to 0 skips priming packets).
+                        if discardBefore <= 0 { try reader.rewind() } else { try reader.seek(stream: stream, to: reader.timeBase(stream).ticks(seconds: discardBefore)) }
+                        reader.limit(to: [stream])
+                        repositioning = false
+                    }
+                    packet = try reader.next()
+                } catch {
+                    if Task.isCancelled { return }
+                    if case .cancelled? = error as? MediaError { return }
+                    failures += 1
+                    let failure = (error as? MediaError) ?? .unreadable(detail: "\(type(of: error))")
+                    guard failures <= readRetries else {
+                        Self.logger.error("Software video: reading failed \(failures, privacy: .public) times in a row, the pictures stop: \(failure.debugDescription, privacy: .public)")
+                        failureHandler.withLock { $0 }?(failure)
+                        return
+                    }
+                    // Go on just after the last picture shown: the reader goes back to the keyframe before it, the decoder starts
+                    // afresh, and pictures up to it are skipped before conversion. Treating the failure as the end of the file froze
+                    // the picture for the rest of the film while the sound played on.
+                    if let lastQueued { discardBefore = lastQueued; shownUpTo = lastQueued }
+                    Self.logger.error("Software video: a read failed (\(failure.debugDescription, privacy: .public)), try \(failures, privacy: .public) from \(discardBefore, format: .fixed(precision: 2), privacy: .public) s")
+                    try? await Task.sleep(for: retryWait)
+                    if Task.isCancelled { return }
+                    decoder.flush()
+                    repositioning = true
+                    continue
+                }
+                guard let packet else { sentEnd = true; decoder.send(nil); continue }
                 if packet.stream == stream { decoder.send(packet) }
             }
             guard let frame = next else {
@@ -205,6 +261,10 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
             first = false
             switch await sink.enqueue(sample) {
             case .enqueued:
+                // Only a new picture counts as getting past a failure: after a jump back the reader may serve its packets from
+                // bytes it holds, and counting those let a server that stayed away be tried for ever.
+                failures = 0
+                lastQueued = frame.time
                 statistics.withLock { $0.queued += 1; $0.lastQueuedTime = frame.time }
                 hook.withLock { $0 }?(frame)
             case .stop:

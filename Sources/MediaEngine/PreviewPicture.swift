@@ -98,7 +98,9 @@ final class PreviewMaker: @unchecked Sendable {
     func prepare() {
         queue.async { [self] in
             guard !closed, reader == nil, !cancellation.isCancelled else { return }
-            reader = try? PacketReader(source: source, cancellation: cancellation, durationHint: duration)
+            do { reader = try PacketReader(source: source, cancellation: cancellation, durationHint: duration) } catch {
+                if !cancellation.isCancelled { Self.logger.notice("Preview pictures: the file could not be opened for them (\(String(describing: error), privacy: .public))") }
+            }
             if let reader, reader.hasStream(stream), codec == "h264" || codec == "hevc" {
                 appleFormat = AppleDecoding.formatDescription(reader.parameters(stream))
             }
@@ -246,9 +248,14 @@ final class PreviewMaker: @unchecked Sendable {
         guard !softwareFailed else { return nil }
         if software == nil {
             let declared = reader.stream(stream).pointee.sample_aspect_ratio
-            software = try? SoftwareVideoDecoder(parameters: reader.parameters(stream), timeBase: reader.timeBase(stream), frameRate: frameRate,
-                                                 containerAspect: declared.num > 0 && declared.den > 0 ? Rational(declared) : nil)
-            if software == nil { softwareFailed = true; return nil }
+            do {
+                software = try SoftwareVideoDecoder(parameters: reader.parameters(stream), timeBase: reader.timeBase(stream), frameRate: frameRate,
+                                                    containerAspect: declared.num > 0 && declared.den > 0 ? Rational(declared) : nil)
+            } catch {
+                Self.logger.notice("Preview pictures: no decoder for this picture (\(String(describing: error), privacy: .public)); none are shown")
+                softwareFailed = true
+                return nil
+            }
         }
         guard let software else { return nil }
         software.flush()

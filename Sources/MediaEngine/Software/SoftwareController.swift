@@ -67,6 +67,8 @@ public final class SoftwareController: PlaybackController {
     }
     @ObservationIgnored private var wantedRate: Float = 1
     @ObservationIgnored private let videoEnded = LockedFlag()
+    /// Set by the picture pipeline when the file could not be read again after its retries (a server that stayed away).
+    @ObservationIgnored private let videoFailure = LockedFailure()
     @ObservationIgnored private var audioFinished = false
     @ObservationIgnored private var lastSoundRestart = ContinuousClock.now - .seconds(10)
     /// The picture follows the sound over drifts up to this; a sound farther away (it came back late) joins the picture instead.
@@ -89,6 +91,13 @@ public final class SoftwareController: PlaybackController {
         func set(_ newValue: Bool) { lock.lock(); value = newValue; lock.unlock() }
     }
 
+    private final class LockedFailure: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: MediaError?
+        var failure: MediaError? { lock.lock(); defer { lock.unlock() }; return value }
+        func set(_ newValue: MediaError) { lock.lock(); if value == nil { value = newValue }; lock.unlock() }
+    }
+
     private init(session: PlaybackSession, pipeline: SoftwareVideoPipeline, audioItem: AVPlayerItem?) {
         self.session = session
         self.pipeline = pipeline
@@ -100,8 +109,9 @@ public final class SoftwareController: PlaybackController {
         } else {
             audio = nil
         }
-        let ended = videoEnded
+        let ended = videoEnded, failed = videoFailure
         pipeline.onEnd { ended.set(true) }
+        pipeline.onFailure { failed.set($0) }
     }
 
     deinit { ticker?.cancel() }
@@ -210,6 +220,12 @@ public final class SoftwareController: PlaybackController {
     /// Runs ten times a second: the time, keeping the picture with the sound, the end of the film, the counters.
     private func tick() {
         guard !closed else { return }
+        if state != .failed, let failure = videoFailure.failure {
+            stopClocks()
+            error = failure
+            state = .failed
+            return
+        }
         let stats = pipeline.currentStatistics
         statistics = Statistics(decodedFrames: stats.decoded, displayedFrames: stats.queued, droppedFrames: stats.dropped,
                                 enhancedFrames: stats.enhanced)
@@ -338,7 +354,9 @@ public final class SoftwareController: PlaybackController {
         }
         overlay?.close(); overlay = nil
         let renderer = try await session.makeSubtitleRenderer(for: choice)
-        try? await renderer.prepareForChoice(at: currentTime)
+        do { try await renderer.prepareForChoice(at: currentTime) } catch {
+            Self.logger.notice("Subtitles: the lines around \(Int(self.currentTime), privacy: .public) s were not read ahead (\(String(describing: error), privacy: .public)); they come as the film plays")
+        }
         renderer.appearance = subtitleAppearance
         renderer.delay = subtitleDelay
         overlay = renderer

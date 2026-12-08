@@ -4,6 +4,9 @@
 
 ## Right now
 
+- **2026-12-08: engine tests for files with past bugs, two faults fixed (a remembered read failure; the software player taking a
+  failed read for the end), the `try?` pass, `timeUpdates` quieter while paused** (Done 2026-12-08). Part 1 of the app owner's three
+  parts; the coverage run and the export to the app are next.
 - **2026-11-18: the AVPlayer path's picture layer is made only when a view asks for it** (an AVFoundation deadlock found in the app's
   tests; Done 2026-11-18). Exported to `dist/package` (extended-plus).
 - **2026-11-17 (night, committed since: `c071398`, `5b7ea9e`): visionOS left out; VC-1 plays.** visionOS: no slices, platform, samples or simulator runs on
@@ -128,6 +131,10 @@ Ground rules for the day: start with `CLAUDE.md`, this file and the skills in `.
   was read from a network source, so the film is read once (the app's `docs/PLAN_2026-11-18.md` section 2). Status: the read cache
   done (Done 2026-11-19, Jira EGA-125); EGA-121 and EGA-120 done (Done 2026-11-19); the rest is app work.
 
+- 2026-12-08 (the app's owner, Part 1 of three: the app's `docs/PLAN_2026-12-04_CHECKS.md`) **Engine tests and checks:** tests for files
+  with past bugs and no tests of their own (HLS playlists, the Matroska seeker, the init segment, the DVD title source), budgets held,
+  a failing-server stand-in, the engine's `try?`, `timeUpdates` that polls while paused, a coverage run. Status: under way.
+
 - 2026-10-26 **v1 scope rule** (owner): "cover everything; if something requires too much effort for our case, ignore it, we need to release v1". Applied from E4.2 on: the remaining engine list runs without stopping between parts (the owner commits when they like); anything judged too costly for v1 is not built and is listed under "Deferred after v1" below with the reason.
 
 ### Deferred after v1 (decided while working; revisit after the release)
@@ -156,6 +163,51 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-08 **Engine tests for files with past bugs, a troubled server, and two faults it found** (the app's owner, Part 1: the
+  app's `docs/PLAN_2026-12-04_CHECKS.md` §1 and §2). New suites: `HLSPlaylistTests` (the sound-only variant names its audio group;
+  every track in its group; gaps), `MatroskaSeekerTests` (a film-sized cluster stream made in memory: the last real cluster at or before
+  each time in any order of jumps, past cluster bytes inside the data; near the start right or nothing), `InitSegmentTests` (AC-3 whose
+  first packets share a decode time), `DVDTitleTests` (cells in play order across VOB files, a short last file, time-map seek points with
+  an entry that points back, cells whose timestamps run on, restart or wrap, the navigation pack's time, the subtitle palette),
+  `ImageHeaderTests`, `CueScriptTests`, `FragmentBudgetTests` (`RemuxSession.FragmentCache` made internal: far pieces first, the asked,
+  built and prepared ones kept, sound on its own budget; a session with a tiny budget keeps at most three pictures while jumping and
+  nothing after `close()`), `TroubledServerTests`, `SoftwarePipelineServerTests`. **Fault 1:** `AVIOBridge.failure` kept the first
+  error a source ever threw, and `PacketReader.next()` turned every later end of file into it (FFmpeg's `AVIOContext.error` likewise):
+  after one dropped read, the last piece of a film could never be built again. `FormatContext.clearReadFailure()` at every
+  `PacketReader.seek`. **Fault 2:** the software player took a failed read for the end of the film (`try? reader.next()`): the picture
+  froze for the rest of the film while the sound played on. `SoftwareVideoPipeline` now tries again (20 times, 0.5 s apart) from just
+  after the last picture, skipping what was shown; a jump that cannot reach its place is placed by the same retry; after the tries it
+  reports a failure (`onFailure`; `SoftwareController` goes to `.failed` with the error) instead of an end. `timeUpdates` (both
+  controllers) passes on the time while the film plays and only a changed time otherwise, looked at four times a second instead of
+  ten (`PlaybackControllerTests.quietWhilePaused`). The `try?` pass: five now log their failure (attachments, the subtitle lines read
+  ahead after a choice in both controllers, the loopback listener, the preview pictures' reader and decoder); the rest stay, each for
+  its reason (header and index reads that fail properly later, caches that are probed again, read-ahead, optional cover art).
+  **Found on the way, not from these changes:** on this Mac (macOS 27.2.1) several `AVAssetReader`s decoding at once in one test
+  process stop for good inside AVFoundation (`copyNextSampleBuffer` waits; the unit pass hung for an hour in `RemuxTests` and
+  `SoundProcessorTests`); the files they read decode completely in a separate program, and the same suites pass one after another
+  (29 tests, 19 s). `RemuxTests` and `SoundProcessorTests` are in `PLAYBACK_SUITES` now (`scripts/lib/tests.sh`), which run serially.
+  Two `PlaybackPlannerTests` (HEVC range extensions, AAC fallback) fail in the core build: they need the decoders of `extended-plus`.
+  Evidence (debug builds, this Mac): the new suites and the suites around them pass (HLS, seeker, init segment, images, cue scripts,
+  the time stream: 14; DVD titles with disc information: 12; budgets with jump preparation: 7; troubled server with hardening: 3);
+  the core unit pass, 347 tests in 74 suites in parallel at background priority, failed only on the two planner tests above and on
+  timing limits under that load (the jump preview's 2 s, passing alone in 1.8 s; the stalled server, whose limit now allows the reads
+  under way); `RemuxTests` and `SoundProcessorTests` one after another: 29 pass. `extended-plus`: the two troubled-server pipeline tests
+  pass at background priority (the "stays away" one failed first: a new picture, not any packet, now resets the count of tries); the
+  software player's suites (17 tests: six formats to their end, the VP8/VP9/AV1 vectors, the controllers) pass at normal priority; at
+  background priority they show about two thirds of the pictures and fail their speed checks (efficiency cores, debug build), the
+  same for every format. **Coverage measured once** (checks plan §1.1; `swift test --enable-code-coverage`, core build, the
+  playback and serial suites left out, `llvm-cov report`): 75 % of lines, 70 % of functions. Under 50 %: the software player (`SoftwareController`,
+  `SoftwareVideoPipeline`, `SoftwareVideoDecoder`, `PictureEnhancer`: 0 %, they are in `extended-plus` and the playback suites, both left
+  out); `SoundProcessing` 0 %, `PlaybackSession+Tracks` 3 %, `MediaVideoView` 25 %, `PlaybackSession+Controller` 40 %, `PlaybackController`
+  44 % (their tests are in the suites left out); **real gaps:** `DVDStructure.swift` 0 % (reading a DVD's information files: titles,
+  cells, the time map; the new title tests make titles by hand) and `Remux/ProbeStore.swift` 0 % (the probe cache for files on a
+  server). The instrumented run missed more timing limits under load (11 issues: the planner pair, the jump preview, the loopback
+  server's socket, a jump preparation, the playing notes of EGA-120), none of them about what changed.
+  **The engine's tests reviewed** (checks plan §1.6): no test without a check (six seem so, but they are "does not crash" tests over
+  damaged input or keep their checks in a shared helper); 24 fixed waits, 14 of them stand-in delays, polling for a condition or
+  measuring windows (idle CPU, a quiet time stream); 10 are a short "let it settle" before a window that checks that nothing moves
+  (`SharedReadCacheTests` 186, `PlaybackSessionTests` 111 and 173, `ByteSourceTests` 187 and 225, `PlaybackControllerTests` 82 and 109,
+  `ExclusiveTests` 78, 81 and 110): under load, work still on its way can land in the window. Not changed; low risk, for the owner's pick.
 - 2026-12-03 **A background behind the subtitles the engine draws** (the app's owner, 2026-12-02: "it'd be good to have a background for
   them"). `SubtitleAppearance.background` (`.none`, `.shaded`, `.solid`); `ASSRenderCore.setAppearance` draws it as libass's BorderStyle 4
   (one box behind all the lines of an event, in BackColour: black at about 62 % (`0x60` clear) or opaque, reaching 3 past the lines and

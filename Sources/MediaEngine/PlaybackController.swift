@@ -50,7 +50,8 @@ public protocol PlaybackController: AnyObject, Observable {
     func setRate(_ rate: Float)
     /// Moves to a time; returns when the picture is there.
     func seek(to time: TimeInterval) async
-    /// The current time ten times a second, from the moment of the call until the controller is closed.
+    /// The current time: ten times a second while the film plays; while it does not (paused, ready, loading), only when the time changed
+    /// (a jump), looked at four times a second. From the moment of the call until the film ends or the controller is closed.
     var timeUpdates: AsyncStream<TimeInterval> { get }
 
     var audioChoices: [TrackChoice] { get }
@@ -87,10 +88,16 @@ extension PlaybackController {
     public var timeUpdates: AsyncStream<TimeInterval> {
         AsyncStream { continuation in
             let task = Task { @MainActor [weak self] in
+                var last: TimeInterval?
                 while !Task.isCancelled, let controller = self {
-                    continuation.yield(controller.currentTime)
+                    let time = controller.currentTime, playing = controller.state == .playing
+                    if playing || time != last {
+                        continuation.yield(time)
+                        last = time
+                    }
                     if controller.state == .ended { break }
-                    try? await Task.sleep(for: .milliseconds(100))
+                    // A film that does not play is looked at four times a second, so that Play shows within a quarter second.
+                    try? await Task.sleep(for: playing ? .milliseconds(100) : .milliseconds(250))
                 }
                 continuation.finish()
             }
@@ -246,7 +253,9 @@ public final class AVPlayerController: PlaybackController {
         if engineDraws {
             try await session.deselectSubtitles(on: item)
             let renderer = try await session.makeSubtitleRenderer(for: choice)
-            try? await renderer.prepareForChoice(at: currentTime)
+            do { try await renderer.prepareForChoice(at: currentTime) } catch {
+                Self.logger.notice("Subtitles: the lines around \(Int(self.currentTime), privacy: .public) s were not read ahead (\(String(describing: error), privacy: .public)); they come as the film plays")
+            }
             renderer.appearance = subtitleAppearance
             renderer.delay = subtitleDelay
             overlay = renderer

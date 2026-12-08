@@ -192,6 +192,27 @@ struct SoftwareControllerPlaybackTests {
         #expect(updates >= 1, "the time stream gives the time")
     }
 
+    @Test("the time stream is quiet while the film does not play, gives the new time after a jump, and runs while it plays")
+    func quietWhilePaused() async throws {
+        let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
+        let player = try await session.makeController()
+        player.isMuted = true
+        defer { player.close() }
+        #expect(await waitUntil(10) { player.state == .ready })
+        var times: [TimeInterval] = []
+        let listening = Task { @MainActor in for await time in player.timeUpdates { times.append(time) } }
+        try await Task.sleep(for: .milliseconds(1_200))
+        #expect(times.count <= 1, "\(times.count) updates in 1.2 s without playing")
+        await player.seek(to: 0.5)
+        #expect(await waitUntil(5) { times.contains { abs($0 - 0.5) < 0.2 } }, "the jump's time: \(times)")
+        times.removeAll()
+        player.play()
+        // How many updates arrive in a given time depends on the machine's load (the checks run at background priority, where
+        // timers are coalesced); that the stream follows the playing film does not.
+        #expect(await waitUntil(5) { Set(times).count >= 3 }, "the stream follows the playing film: \(times)")
+        listening.cancel()
+    }
+
     @Test("playing again after a pause goes on at the chosen speed, not at half speed")
     func resumeKeepsSpeed() async throws {
         let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))

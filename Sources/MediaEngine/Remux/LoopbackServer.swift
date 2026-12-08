@@ -197,8 +197,9 @@ final class LoopbackServer: @unchecked Sendable {
         parameters.requiredInterfaceType = .loopback
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: endpointPort)
         parameters.allowLocalEndpointReuse = true
-        guard let fresh = try? NWListener(using: parameters) else {
-            Self.log.error("Local server: no listener could be made on its port")
+        let fresh: NWListener
+        do { fresh = try NWListener(using: parameters) } catch {
+            Self.log.error("Local server: no listener could be made on its port (\(String(describing: error), privacy: .public))")
             return
         }
         fresh.newConnectionHandler = { [weak self] connection in self?.accept(connection) }

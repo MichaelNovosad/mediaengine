@@ -40,7 +40,7 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
         var bytes: Int { packets.reduce(0) { $0 + $1.data.count } + preroll.reduce(0) { $0 + $1.data.count } }
     }
 
-    private struct CacheKey: Hashable { var stream: Int; var segment: Int }
+    struct CacheKey: Hashable { var stream: Int; var segment: Int }
 
     /// The finished fragments, shared by the build queue and the requests: a request whose fragment is built already gets
     /// it at once, even while the queue builds another piece (over a network an audio request used to wait behind a video
@@ -52,7 +52,7 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
     /// every track stay until their own budget is used up, oldest first, so that switching to another sound track finds the pieces
     /// around the playhead built (the player asks for them from where it is playing, which can be well behind the last piece it
     /// asked for), instead of reading them from the network again (owner, 2026-11-08: "it could get stuck when I change the audio").
-    private struct FragmentCache {
+    struct FragmentCache {
         var entries: [CacheKey: Data] = [:]
         var order: [CacheKey] = []                       // least recently used first
         var videoBytes = 0

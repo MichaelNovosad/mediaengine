@@ -326,6 +326,7 @@ final class PacketReader: PacketSource {
 
     /// Positions the reader at the last keyframe at or before `timestamp` of the given stream.
     func seek(stream index: Int, to timestamp: Int64) throws {
+        context.clearReadFailure()
         if let dvd {
             // The last point of the disc's time map at or before the time: a video object unit that starts with a keyframe.
             let point = dvd.seekPoint(atOrBefore: timeBase(index).seconds(timestamp), read: DVDTitleLayout.reader(source))

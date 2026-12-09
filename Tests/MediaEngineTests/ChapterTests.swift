@@ -26,6 +26,17 @@ struct ChapterTests {
         #expect(kind("Preview") == .preview && kind("Next Episode Preview") == .preview && kind("次回予告") == .preview && kind("Next") == .preview)
     }
 
+    @Test("Russian and other names of endings, credits and previews that releases use (the app's owner, 2026-12-09)")
+    func moreNames() {
+        #expect(kind("Заставка") == .opening && kind("Начальная заставка") == .opening && kind("Вступление") == .intro)
+        for title in ["Концовка", "Концовка 2", "Финальные титры", "Outro"] { #expect(kind(title) == .ending, "\(title)") }
+        #expect(kind("Титры") == .credits && kind("Конечные титры") == .credits)
+        for title in ["Анонс", "Анонс следующей серии", "Следующая серия", "В следующей серии", "Next Time"] {
+            #expect(kind(title) == .preview, "\(title)")
+        }
+        for title in ["Конец игры", "Анонсы новостей", "Next Time We Meet", "Outrage"] { #expect(kind(title) == .content, "\(title)") }
+    }
+
     @Test("story chapters, near misses and empty titles stay content")
     func content() {
         for title in ["Part A", "Chapter 3", "Opening Scene", "Ending Explained", "The Opening of the Door", "Operation Overlord",

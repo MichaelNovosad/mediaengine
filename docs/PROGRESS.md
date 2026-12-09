@@ -5,7 +5,8 @@
 ## Right now
 
 - **2026-12-09: every library is built for OS 26** (Part 3, Done 2026-12-09): FFmpeg's three variants, dav1d and LibASS at minimum 26.0,
-  three slices; the "built for newer version 27.0" link warnings are gone.
+  three slices; the "built for newer version 27.0" link warnings are gone. More chapter names for the app's Play Next (Part 4): Done
+  2026-12-09.
 - **2026-12-08: engine tests for files with past bugs, two faults fixed (a remembered read failure; the software player taking a
   failed read for the end), the `try?` pass, `timeUpdates` quieter while paused** (Done 2026-12-08). Part 1 of the app owner's three
   parts; the coverage run and the export to the app are next.
@@ -165,6 +166,12 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-09 **More names of endings, credits and previews** (the app's owner, Part 4: Play Next should come up when the credits begin;
+  a series showed "Заставка"). `Chapter.Kind` now also reads "Концовка" and "Outro" as an ending, "Конечные титры" as credits, "Анонс",
+  "Анонс следующей серии", "Следующая серия" and "Next Time" as a preview, "Начальная заставка" as an opening and "Вступление" as an
+  intro; whole titles only, as before. Which names the owner's episodes use is **not known** (the share was not mounted): these are
+  names believed common in Russian and English releases. Evidence: `ChapterTests.moreNames` (and near misses such as "Конец игры",
+  "Анонсы новостей", "Next Time We Meet", "Outrage" stay content) with the chapter suite; exported (`extended-plus`).
 - 2026-12-09 **Every library rebuilt for OS 26** (the app's owner, Part 3: "engine rebuild for OS 26"). `MIN_OS` was 26.0 since
   2026-11-04, but only `FFmpegLGPL-extended-plus` had been built since: the core and extended FFmpeg frameworks and `LibASS` still said
   27.0 (and kept the visionOS slices dropped on 2026-11-17), and dav1d, linked into both extended variants, was built for 27.0 too.

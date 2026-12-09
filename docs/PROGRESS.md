@@ -166,6 +166,15 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-09 **A few seconds of a film's sound, for naming its music** (the app's What Song Is This?, Jira EGA-31). Public:
+  `PlaybackSession.soundSample(of:from:duration:)` returns a `SoundSample` (mono 16-bit samples at 16 kHz, its start, `floatBuffer()`
+  as one-channel float PCM, which ShazamKit's signature generator takes). `SpeechAudioExtractor.sample`: one jump, then only the packets
+  of the stretch (half a second before it to warm the decoder up, left out of the result), the extractor's decoders (AudioToolbox for
+  AAC, AC-3 and E-AC-3, FFmpeg's for the rest, surround mixed to mono); decoded samples go to a sink (`SampleSink`: the file one as
+  before, or `MemorySink`). The same tracks as speech extraction. Evidence: `SpeechAudioTests.stretch` (FLAC speech, AAC, 5.1 AC-3:
+  16 kHz, the right length, not silent, lined up with the same seconds of the whole track within 0.1 s; AAC is 58 ms apart, its decoder
+  delay, which a decode from the middle does not have) and `stretchEnds` (shorter near the end, from the start, a subtitle track
+  refused), the suite's other tests (5 pass); build without warnings; `check-public-api.sh` passes; exported.
 - 2026-12-09 **AVPlayer's end notice ends the film** (the app's owner: Play Next did not come after some episodes). On the owner's share
   Fool Night's episode 2 stops at 1617.92 s while its container says 1618.112: `AVPlayerController` called a film ended only within 0.1 s
   of that length, so the state stayed `playing` and the app never heard of the end. AVPlayer itself posts

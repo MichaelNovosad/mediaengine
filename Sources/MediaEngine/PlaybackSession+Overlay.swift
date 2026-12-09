@@ -203,6 +203,34 @@ extension PlaybackSession {
         return SpeechAudioExtractor.canDecode(track.codec.name)
     }
 
+    /// A few seconds of a sound track as mono 16 kHz samples, for identifying the music of a scene (ShazamKit takes this rate). Only the
+    /// stretch is read and decoded (a jump, then about `duration` of packets), so it suits a film on a server too; a surround track is
+    /// mixed down to mono. The same tracks as ``canExtractSpeechAudio(of:)``. Fewer samples than asked for near the end of the film.
+    /// - Parameters:
+    ///   - start: Where the stretch begins on the film's timeline, in seconds.
+    ///   - duration: How long it is, in seconds.
+    public func soundSample(of choice: TrackChoice, from start: TimeInterval, duration: TimeInterval) async throws -> SoundSample {
+        guard canExtractSpeechAudio(of: choice), let track = info.tracks.first(where: { $0.id == choice.id }) else {
+            throw MediaError.unsupported(detail: "this sound track cannot be decoded here")
+        }
+        let byteSource = source.byteSource
+        let name = track.codec.name
+        let stream = choice.id
+        let from = max(start, 0)
+        let length = max(duration, 0)
+        let flag = CancellationFlag()
+        let samples = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[Int16], any Error>) in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(with: Result {
+                        try SpeechAudioExtractor.sample(from: byteSource, stream: stream, codecName: name, start: from, duration: length, cancellation: flag)
+                    })
+                }
+            }
+        } onCancel: { flag.cancel() }
+        return SoundSample(samples: samples, sampleRate: SpeechAudioExtractor.outputRate, start: from)
+    }
+
     /// Decodes a sound track of the video file to mono 16 kHz 16-bit sound in a CAF file at `url`, which is what the system's speech
     /// recognition takes. It reads the whole track (a film takes a minute or two); `progress` gets 0 to 1. A surround track is mixed down to
     /// mono. Cancelling the task stops it.

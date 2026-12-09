@@ -40,6 +40,64 @@ struct SpeechAudioTests {
         }
     }
 
+    @Test("a few seconds of a track come from the place asked for, mono 16 kHz, as the whole track has them there (for What Song Is This?)",
+          arguments: ["fixture-speech", "fixture-basic", "fixture-speech-51"])
+    func stretch(_ name: String) async throws {
+        let session = try await PlaybackSession(url: Fixture.url(name))
+        defer { session.close() }
+        let choice = try #require(session.audioChoices.first { session.canExtractSpeechAudio(of: $0) })
+        let duration = try #require(session.duration)
+        let start = min(1.0, duration / 3)
+        let length = min(2.0, duration - start - 0.2)
+        let sample = try await session.soundSample(of: choice, from: start, duration: length)
+        #expect(sample.sampleRate == 16_000 && sample.start == start)
+        #expect(abs(sample.duration - length) < 0.05, "\(name): \(sample.duration) s for \(length) s")
+        #expect(sample.samples.map { abs(Int($0)) }.max() ?? 0 > 300, "\(name): silent")
+        let buffer = try #require(sample.floatBuffer())
+        #expect(buffer.format.sampleRate == 16_000 && buffer.format.channelCount == 1 && Int(buffer.frameLength) == sample.samples.count)
+
+        // The same seconds cut from the whole track: the stretch lines up with them within 0.1 s. AAC decoded from the start keeps its
+        // decoder delay (2112 samples, about 45 ms) and a stretch decoded from the middle does not: fixture-basic's AAC is 58 ms apart.
+        // For naming a song a tenth of a second does not matter.
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await session.extractSpeechAudio(of: choice, to: url)
+        let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
+        let whole = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
+        try file.read(into: whole)
+        let all = Array(UnsafeBufferPointer(start: whole.int16ChannelData?[0], count: Int(whole.frameLength)))
+        let at = Int(start * 16_000)
+        func score(_ lag: Int) -> Double {
+            var sum = 0.0
+            var index = 0
+            while index < sample.samples.count {
+                let other = at + index + lag
+                if other >= 0, other < all.count { sum += Double(sample.samples[index]) * Double(all[other]) }
+                index += 4
+            }
+            return sum
+        }
+        let lags = stride(from: -3_200, through: 3_200, by: 16).map { $0 }
+        let best = try #require(lags.max { score($0) < score($1) })
+        #expect(abs(best) <= 1_600, "\(name): the stretch is \(Double(best) / 16_000) s away from its place")
+    }
+
+    @Test("near the end of the film the stretch is shorter; one from the start works too")
+    func stretchEnds() async throws {
+        let session = try await PlaybackSession(url: Fixture.url("fixture-speech"))
+        defer { session.close() }
+        let choice = try #require(session.audioChoices.first { session.canExtractSpeechAudio(of: $0) })
+        let duration = try #require(session.duration)
+        let late = try await session.soundSample(of: choice, from: duration - 0.5, duration: 3)
+        #expect(late.duration < 0.6, "\(late.duration) s")
+        let early = try await session.soundSample(of: choice, from: 0, duration: 1)
+        #expect(abs(early.duration - 1) < 0.05)
+        let other = try await PlaybackSession(url: Fixture.url("fixture-basic"))
+        defer { other.close() }
+        let subtitle = try #require(other.subtitleChoices.first)
+        await #expect(throws: MediaError.self) { _ = try await other.soundSample(of: subtitle, from: 0, duration: 1) }
+    }
+
     @Test("a sound track that is not the video's own, or that cannot be decoded, is refused")
     func refused() async throws {
         let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))

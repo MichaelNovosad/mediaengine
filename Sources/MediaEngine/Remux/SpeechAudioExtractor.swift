@@ -43,8 +43,57 @@ enum SpeechAudioExtractor {
     }
 }
 
+extension SpeechAudioExtractor {
+    /// Decodes `duration` seconds of the track from `start` on, reading only around that place (a jump, then the packets up to its end).
+    /// The decoder starts half a second earlier to warm up; what it gives before `start` is left out. Blocks: call it off the main thread.
+    static func sample(from byteSource: any ByteSource, stream: Int, codecName: String, start: TimeInterval, duration: TimeInterval,
+                       cancellation: CancellationFlag) throws -> [Int16] {
+        let reader = try PacketReader(source: byteSource, cancellation: cancellation)
+        guard reader.hasStream(stream) else { throw MediaError.corrupt(detail: "track \(stream) is not in the file when it is opened again") }
+        reader.limit(to: [stream])
+        let base = reader.timeBase(stream)
+        let warmUp = max(start - 0.5, 0)
+        if warmUp > 0 { try reader.seek(stream: stream, to: base.ticks(seconds: warmUp)) }
+        let wanted = Int((duration * outputRate).rounded())
+        let sink = MemorySink(limit: wanted + Int(outputRate * 8))      // the warm-up and what a seek lands before it, at most
+        let decoder: any SpeechDecoder = systemCodecs.contains(codecName)
+            ? try SystemDecoder(parameters: reader.parameters(stream), codecName: codecName)
+            : try FFmpegDecoder(parameters: reader.parameters(stream), timeBase: base)
+        var first: Double?
+        while let packet = try reader.next() {
+            if cancellation.isCancelled { throw MediaError.cancelled }
+            guard packet.stream == stream else { continue }
+            let time = base.seconds(packet.pts)
+            if time < warmUp - 0.05 { continue }                         // a seek lands at or before the place asked for
+            if time >= start + duration { break }
+            if first == nil { first = time }
+            try decoder.decode(packet, into: sink)
+        }
+        try decoder.finish(into: sink)
+        let skip = min(Int((max(start - (first ?? start), 0) * outputRate).rounded()), sink.samples.count)
+        return Array(sink.samples[skip...].prefix(wanted))
+    }
+}
+
+/// Where decoded mono 16 kHz 16-bit samples go.
+private protocol SampleSink: AnyObject {
+    func write(_ samples: UnsafeBufferPointer<Int16>) throws
+}
+
+/// Samples kept in memory, at most `limit` of them (a few seconds of a film, for identifying its music).
+private final class MemorySink: SampleSink {
+    private(set) var samples: [Int16] = []
+    private let limit: Int
+    init(limit: Int) { self.limit = limit; samples.reserveCapacity(min(limit, 1 << 20)) }
+    func write(_ samples: UnsafeBufferPointer<Int16>) throws {
+        let room = limit - self.samples.count
+        guard room > 0 else { return }
+        self.samples.append(contentsOf: samples.prefix(room))
+    }
+}
+
 /// Mono 16 kHz 16-bit samples written to a CAF file.
-private final class PCMSink {
+private final class PCMSink: SampleSink {
     private var file: AVAudioFile?
     private let format: AVAudioFormat
 
@@ -69,8 +118,8 @@ private final class PCMSink {
 }
 
 private protocol SpeechDecoder {
-    func decode(_ packet: MediaPacket, into sink: PCMSink) throws
-    func finish(into sink: PCMSink) throws
+    func decode(_ packet: MediaPacket, into sink: any SampleSink) throws
+    func finish(into sink: any SampleSink) throws
 }
 
 /// FFmpeg decoder, with its resampler turning whatever it produces into mono 16 kHz 16-bit.
@@ -106,7 +155,7 @@ private final class FFmpegDecoder: SpeechDecoder {
         swr_free(&swr)
     }
 
-    func decode(_ packet: MediaPacket, into sink: PCMSink) throws {
+    func decode(_ packet: MediaPacket, into sink: any SampleSink) throws {
         guard av_new_packet(input, Int32(packet.data.count)) >= 0 else { return }
         packet.data.copyBytes(to: input.pointee.data, count: packet.data.count)
         input.pointee.pts = packet.pts
@@ -121,7 +170,7 @@ private final class FFmpegDecoder: SpeechDecoder {
         try drain(into: sink)
     }
 
-    func finish(into sink: PCMSink) throws {
+    func finish(into sink: any SampleSink) throws {
         avcodec_send_packet(context, nil)
         try drain(into: sink)
         if let swr {
@@ -135,7 +184,7 @@ private final class FFmpegDecoder: SpeechDecoder {
         }
     }
 
-    private func drain(into sink: PCMSink) throws {
+    private func drain(into sink: any SampleSink) throws {
         while avcodec_receive_frame(context, frame) >= 0 {
             defer { av_frame_unref(frame) }
             if swr == nil {
@@ -204,7 +253,7 @@ private final class SystemDecoder: SpeechDecoder {
         toSpeech = AVAudioConverter(from: mono, to: speech)
     }
 
-    func decode(_ packet: MediaPacket, into sink: PCMSink) throws {
+    func decode(_ packet: MediaPacket, into sink: any SampleSink) throws {
         guard !packet.data.isEmpty else { return }
         let buffer = AVAudioCompressedBuffer(format: compressed, packetCapacity: 1, maximumPacketSize: packet.data.count)
         packet.data.copyBytes(to: buffer.data.assumingMemoryBound(to: UInt8.self), count: packet.data.count)
@@ -226,7 +275,7 @@ private final class SystemDecoder: SpeechDecoder {
         }
     }
 
-    func finish(into sink: PCMSink) throws {}
+    func finish(into sink: any SampleSink) throws {}
 
     /// A layout for the compressed format: the one the decoder gives 5.1 and 7.1 in (measured for AAC on 2026-11-19: the same levels per
     /// channel whichever layout the input names), else the channels in order. The mix below weighs every channel the same, so the order
@@ -241,7 +290,7 @@ private final class SystemDecoder: SpeechDecoder {
 
     /// Float sound of any number of channels to mono 16 kHz 16-bit samples: stereo as the mean of its two, more channels added together
     /// at 1/√n each (the centre's dialogue at the level a downmix gives it), clipped to full scale.
-    private func write(_ pcm: AVAudioPCMBuffer, into sink: PCMSink) throws {
+    private func write(_ pcm: AVAudioPCMBuffer, into sink: any SampleSink) throws {
         guard let toSpeech, let channels = pcm.floatChannelData, let monoBuffer = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: pcm.frameLength),
               let target = monoBuffer.floatChannelData?[0] else { return }
         let frames = Int(pcm.frameLength)

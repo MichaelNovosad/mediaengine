@@ -192,6 +192,27 @@ struct SoftwareControllerPlaybackTests {
         #expect(updates >= 1, "the time stream gives the time")
     }
 
+    @Test("AVPlayer's word that the item played to its end ends the film, also short of the container's length (Fool Night episode 2)")
+    func endNotice() async throws {
+        let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
+        let player = try #require(try await session.makeController() as? AVPlayerController)
+        player.isMuted = true
+        defer { player.close() }
+        #expect(await waitUntil(10) { player.state == .ready })
+        player.play()
+        #expect(await waitUntil(10) { player.currentTime > 0.3 && player.state == .playing })
+        player.pause()
+        let duration = try #require(player.duration)
+        #expect(player.currentTime < duration - 0.5, "well before the end")
+        // What AVPlayer posts when its last picture ends before the length the container gives.
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.item)
+        #expect(await waitUntil(2) { player.state == .ended }, "\(player.state) at \(player.currentTime)")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(player.state == .ended, "the time check does not take it back")
+        player.play()
+        #expect(await waitUntil(10) { player.state == .playing && player.currentTime < duration - 0.5 }, "Play after the end starts again")
+    }
+
     @Test("the time stream is quiet while the film does not play, gives the new time after a jump, and runs while it plays")
     func quietWhilePaused() async throws {
         let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))

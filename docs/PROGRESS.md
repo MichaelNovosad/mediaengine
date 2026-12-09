@@ -166,6 +166,14 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-09 **AVPlayer's end notice ends the film** (the app's owner: Play Next did not come after some episodes). On the owner's share
+  Fool Night's episode 2 stops at 1617.92 s while its container says 1618.112: `AVPlayerController` called a film ended only within 0.1 s
+  of that length, so the state stayed `playing` and the app never heard of the end. AVPlayer itself posts
+  `AVPlayerItem.didPlayToEndTimeNotification` there (seen in a muted run); the controller now listens for it (`endWatcher`) and goes to
+  `.ended`; the time check stays for the rest. Episodes 7 and 11 have episode 2's length (believed the same, not run). Evidence:
+  `SoftwareControllerPlaybackTests.endNotice` (the notice ends a film paused well before its end, the time check does not take it back,
+  Play starts it again) with `avPlayerController` and `quietWhilePaused`; build without warnings; episode 2 from the share (muted,
+  through the app's model): `.ended` 6.3 s after a jump to 6 s before its end (before: still `playing` after 25 s); exported.
 - 2026-12-09 **More names of endings, credits and previews** (the app's owner, Part 4: Play Next should come up when the credits begin;
   a series showed "Заставка"). `Chapter.Kind` now also reads "Концовка" and "Outro" as an ending, "Конечные титры" as credits, "Анонс",
   "Анонс следующей серии", "Следующая серия" and "Next Time" as a preview, "Начальная заставка" as an opening and "Вступление" as an

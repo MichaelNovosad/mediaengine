@@ -151,6 +151,10 @@ public final class AVPlayerController: PlaybackController {
     /// Writes the item's own error log (`AVPlayerItemErrorLog`: documented status codes, domains and comments) to the system log, so
     /// that what the player itself counts as an error can be told apart from the undocumented internal codes it prints.
     @ObservationIgnored private var errorWatcher: Task<Void, Never>?
+    /// AVPlayer's own word that the item played to its end. The time alone is not enough: a remuxed film whose last picture ends before
+    /// the length its container gives stops short of it (Fool Night episode 2: 0.19 s), and its end was never reported (Eiga's owner,
+    /// 2026-12-09: no Play Next after some episodes).
+    @ObservationIgnored private var endWatcher: Task<Void, Never>?
     private static let logger = Logger(subsystem: "dev.mediaengine", category: "player")
     @ObservationIgnored private var overlay: SubtitleRenderer?
     /// 0 while the person has paused, otherwise the speed that is playing.
@@ -179,11 +183,19 @@ public final class AVPlayerController: PlaybackController {
                 seen = events.count
             }
         }
+        endWatcher = Task { @MainActor [weak self, item] in
+            for await _ in NotificationCenter.default.notifications(named: AVPlayerItem.didPlayToEndTimeNotification, object: item) {
+                guard let self, self.state != .failed else { continue }
+                self.currentTime = max(item.currentTime().seconds.isFinite ? item.currentTime().seconds : self.currentTime, 0)
+                self.state = .ended
+            }
+        }
     }
 
     deinit {
         ticker?.cancel()
         errorWatcher?.cancel()
+        endWatcher?.cancel()
     }
 
     private func refresh() {
@@ -286,6 +298,7 @@ public final class AVPlayerController: PlaybackController {
     public func close() {
         ticker?.cancel()
         errorWatcher?.cancel()
+        endWatcher?.cancel()
         player.pause()
         // The player lets go of the item before the local server stops: a paused item still loads pieces, and those requests went to a
         // server that was gone ("Connection refused" to 127.0.0.1 in the log, 2026-11-08).

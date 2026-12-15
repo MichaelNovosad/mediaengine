@@ -26,8 +26,11 @@ extension PlaybackSession {
     /// Calls are handled one at a time; a call made while an earlier one is still reading makes the earlier one give up (it returns
     /// `nil`), and so does cancelling the calling task. Returns `nil` as well when there is nothing to show: no video, a play list of
     /// several files (``playList``), a picture no decoder here takes, or no keyframe near the time.
-    public func previewPicture(at seconds: TimeInterval) async throws -> PreviewPicture? {
-        guard let maker = previewMaker() else { return nil }
+    ///
+    /// - Parameter inThisFile: `seconds` is a place in this file itself, not on the film's timeline: a file whose chapters are a play list
+    ///   then gives a still too (a picture for a library's card, where the exact place does not matter). Use one kind per session.
+    public func previewPicture(at seconds: TimeInterval, inThisFile: Bool = false) async throws -> PreviewPicture? {
+        guard let maker = previewMaker(inThisFile: inThisFile) else { return nil }
         return try await maker.picture(at: seconds)
     }
 
@@ -37,12 +40,12 @@ extension PlaybackSession {
         previewMaker()?.prepare()
     }
 
-    private func previewMaker() -> PreviewMaker? {
-        guard playList == nil, let video = info.videoTracks.first else { return nil }
+    private func previewMaker(inThisFile: Bool = false) -> PreviewMaker? {
+        guard inThisFile || playList == nil, let video = info.videoTracks.first else { return nil }
         return state.withLock { state -> PreviewMaker? in
             guard !state.isClosed else { return nil }
             if let maker = state.preview { return maker }
-            let maker = PreviewMaker(source: source.byteSource, cancellation: cancellation, track: video, duration: duration)
+            let maker = PreviewMaker(source: source.byteSource, cancellation: cancellation, track: video, duration: inThisFile ? info.duration : duration)
             state.preview = maker
             return maker
         }

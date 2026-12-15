@@ -106,6 +106,16 @@ struct PreviewPictureTests {
         #expect(abs(picture.time - 1.0) < 0.02, "\(picture.time)")
     }
 
+    @Test("a file whose chapters are a play list gives none on the film's timeline, and one at a place in the file itself")
+    func playList() async throws {
+        let film = try await PlaybackSession(url: Fixture.url("fixture-ordered"))
+        defer { film.close() }
+        #expect(film.playList != nil)
+        #expect(try await film.previewPicture(at: 1) == nil)
+        let picture = try #require(try await film.previewPicture(at: 1, inThisFile: true))
+        #expect(picture.image.width > 0 && picture.time <= 1.02, "\(picture.time)")
+    }
+
     @Test("nothing after the session closed")
     func closed() async throws {
         let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))

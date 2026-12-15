@@ -166,6 +166,9 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-15 **A still of a file whose chapters are a play list** (the app's owner: every film of the library has a picture).
+  `previewPicture(at:inThisFile:)`: with `inThisFile` the time is a place in the file itself, so such a file gives a still too; without it
+  nothing changed (none, as its timeline is several files'). Evidence: `PreviewPictureTests.playList`.
 - 2026-12-09 **A few seconds of a film's sound, for naming its music** (the app's What Song Is This?, Jira EGA-31). Public:
   `PlaybackSession.soundSample(of:from:duration:)` returns a `SoundSample` (mono 16-bit samples at 16 kHz, its start, `floatBuffer()`
   as one-channel float PCM, which ShazamKit's signature generator takes). `SpeechAudioExtractor.sample`: one jump, then only the packets

@@ -36,7 +36,7 @@ struct SubtitleLinesTests {
             let codec = try #require(session.info.tracks.first { $0.id == choice.id }?.codec.name)
             let source = try FileByteSource(url: Fixture.url(name))
             let whole = PlaybackSession.lines(try PlaybackSession.readCues(source, stream: choice.id, codec: codec, cancellation: CancellationFlag()))
-            let indexed = try PlaybackSession.indexedCues(source, stream: choice.id, codec: codec, cancellation: CancellationFlag()).map(PlaybackSession.lines)
+            let indexed = try PlaybackSession.indexedCues(source, stream: choice.id, codec: codec, cancellation: CancellationFlag()).map { PlaybackSession.lines($0) }
             #expect(!whole.isEmpty, "\(name) \(choice.title)")
             let fast = try #require(indexed, "\(name) \(choice.title): indexed")
             #expect(fast.map(\.text) == whole.map(\.text), "\(name) \(choice.title)")
@@ -106,5 +106,25 @@ struct SubtitleLinesTests {
         cancelled.cancel()
         let whole = try Data(contentsOf: Fixture.url("fixture-subs-long"))
         #expect(throws: MediaError.self) { try MatroskaSubtitleIndex.blocks(of: DataByteSource(whole), stream: stream, cancellation: cancelled) }
+    }
+
+    @Test("for editing: line breaks, italics and signs as a SubRip file has them, and the same again when it is read back")
+    func subRipForm() throws {
+        let file = """
+            1
+            00:00:01,000 --> 00:00:02,500
+            <i>Hello,</i> <font color="red">you</font>
+            - 3 < 4 & 5
+
+            2
+            00:00:03,000 --> 00:00:04,000
+            <b>Bye</b>
+            """
+        let track = try SubtitleTrack(data: Data(file.utf8), name: "a.en.srt")
+        let lines = PlaybackSession.lines(track.shiftedCues, form: .subRip)
+        #expect(lines.map(\.text) == ["<i>Hello,</i> you\n- 3 < 4 & 5", "<b>Bye</b>"])
+        #expect(PlaybackSession.lines(track.shiftedCues).map(\.text) == ["Hello, you - 3 < 4 & 5", "Bye"])
+        let again = lines.enumerated().map { "\($0 + 1)\n00:00:0\($0 * 2 + 1),000 --> 00:00:0\($0 * 2 + 2),000\n\($1.text)\n" }.joined(separator: "\n")
+        #expect(PlaybackSession.lines(try SubtitleTrack(data: Data(again.utf8), name: "b.srt").shiftedCues, form: .subRip).map(\.text) == lines.map(\.text))
     }
 }

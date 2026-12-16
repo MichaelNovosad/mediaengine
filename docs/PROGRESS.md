@@ -166,6 +166,9 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-16 **Subtitle lines as a SubRip file has them** (the app's subtitle editor, Jira EGA-33). `subtitleLines(of:form:progress:)`: with `.subRip` the line
+  breaks and `<i>`, `<b>`, `<u>` stay; `.plain` (the default) is as before. Evidence: `SubtitleLinesTests.subRipForm` (and the same lines again when the text
+  is written and read back), the suite with `MP4CopyTests`: 13 tests.
 - 2026-12-16 **A film saved as an MP4 file** (the app's Make an MP4 Copy, Jira EGA-89). Public: `PlaybackSession.makeMP4Copy(at:audio:subtitles:progress:)`,
   `canMakeMP4Copy`, `canCopyToMP4(_:)`. The film is read through once and written by FFmpeg's MP4 muxer (`MP4Copy.swift`: `MP4CopyWriter`): the
   picture and the sound Apple plays as they are, other sound as Apple Lossless by the player's converter (its usual level, not the stored one, for a

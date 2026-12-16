@@ -1,10 +1,16 @@
 import Foundation
 
-/// One line of a subtitle track as plain text, with its time on the film's timeline (``PlaybackSession/subtitleLines(of:progress:)``).
+/// One line of a subtitle track as text, with its time on the film's timeline (``PlaybackSession/subtitleLines(of:form:progress:)``).
 public struct SubtitleLine: Sendable, Equatable {
+    public enum Form: Sendable {
+        /// Without any styling; a line break in the film is a space. For searching.
+        case plain
+        /// As a SubRip file has it: line breaks stay, and so do `<i>`, `<b>` and `<u>`. For editing and saving.
+        case subRip
+    }
+
     public let start: TimeInterval
     public let end: TimeInterval
-    /// Without any styling; a line break in the film is a space here.
     public let text: String
 
     public init(start: TimeInterval, end: TimeInterval, text: String) {
@@ -29,13 +35,15 @@ extension PlaybackSession {
     /// The lines of an added file are there at once. A Matroska file's own lines are fetched through its index, a few hundred bytes each, also
     /// over a network. Without such an index the whole file is read through, which is done only for a file on this device:
     /// over a network it throws ``MediaError/unsupported(detail:)``.
-    /// - Parameter progress: 0 to 1, on a background thread. Cancelling the task stops the reading.
-    public func subtitleLines(of choice: TrackChoice, progress: (@Sendable (Double) -> Void)? = nil) async throws -> [SubtitleLine] {
+    /// - Parameters:
+    ///   - form: What the text keeps of the film's line breaks and styling.
+    ///   - progress: 0 to 1, on a background thread. Cancelling the task stops the reading.
+    public func subtitleLines(of choice: TrackChoice, form: SubtitleLine.Form = .plain, progress: (@Sendable (Double) -> Void)? = nil) async throws -> [SubtitleLine] {
         guard canReadLines(of: choice) else { throw MediaError.unsupported(detail: "this subtitle track has no text to read") }
         if choice.isExternal {
             let files = externalSubtitles, index = choice.id - ServedTracks.externalSubtitleBase
             guard files.indices.contains(index) else { throw MediaError.unsupported(detail: "this subtitle file is not part of the film") }
-            return Self.lines(files[index].shiftedCues)
+            return Self.lines(files[index].shiftedCues, form: form)
         }
         guard let codec = info.tracks.first(where: { $0.id == choice.id })?.codec.name else { return [] }
         let source = source.byteSource, stream = choice.id, isMatroska = info.container.kind == .matroska || info.container.kind == .webm
@@ -59,7 +67,7 @@ extension PlaybackSession {
             moved.start += shift
             moved.end += shift
             return moved
-        })
+        }, form: form)
     }
 
     /// The track's cues through a Matroska file's index; `nil` without one.
@@ -93,10 +101,10 @@ extension PlaybackSession {
 
     /// Cues as plain lines in the order of the film. ASS files often draw one line several times (its outline, its glow, each moving step):
     /// the same words that follow on or overlap are one line.
-    static func lines(_ cues: [SubtitleCue]) -> [SubtitleLine] {
+    static func lines(_ cues: [SubtitleCue], form: SubtitleLine.Form = .plain) -> [SubtitleLine] {
         var lines: [SubtitleLine] = [], latest: [String: Int] = [:]
         for cue in cues.sorted(by: { ($0.start, $0.end) < ($1.start, $1.end) }) {
-            let text = plain(cue.text)
+            let text = form == .plain ? plain(cue.text) : plain(cue.text, keepingLines: true, keepingStyle: true)
             guard !text.isEmpty else { continue }
             if let at = latest[text], cue.start <= lines[at].end + 0.1 {
                 lines[at] = SubtitleLine(start: lines[at].start, end: max(lines[at].end, cue.end), text: text)
@@ -109,14 +117,19 @@ extension PlaybackSession {
     }
 
     /// A cue's text (escaped, with `<i>`, `<b>`, `<u>` and WebVTT's own tags) as a person reads it.
-    /// - Parameter keepingLines: Keep its line breaks instead of making it one line.
-    static func plain(_ text: String, keepingLines: Bool = false) -> String {
-        var result = "", inTag = false
+    /// - Parameters:
+    ///   - keepingLines: Keep its line breaks instead of making it one line.
+    ///   - keepingStyle: Keep `<i>`, `<b>` and `<u>`.
+    static func plain(_ text: String, keepingLines: Bool = false, keepingStyle: Bool = false) -> String {
+        var result = "", tag: String?
         for character in text {
             switch character {
-            case "<": inTag = true
-            case ">" where inTag: inTag = false
-            default: if !inTag { result.append(character.isNewline && !keepingLines ? " " : character) }
+            case "<": tag = ""
+            case ">" where tag != nil:
+                if keepingStyle, let tag, ["i", "b", "u", "/i", "/b", "/u"].contains(tag) { result += "<\(tag)>" }
+                tag = nil
+            default:
+                if tag != nil { tag?.append(character) } else { result.append(character.isNewline && !keepingLines ? " " : character) }
             }
         }
         for (name, character) in [("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&lrm;", ""), ("&rlm;", ""), ("&amp;", "&")] {

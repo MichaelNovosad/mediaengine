@@ -166,6 +166,17 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-16 **A film saved as an MP4 file** (the app's Make an MP4 Copy, Jira EGA-89). Public: `PlaybackSession.makeMP4Copy(at:audio:subtitles:progress:)`,
+  `canMakeMP4Copy`, `canCopyToMP4(_:)`. The film is read through once and written by FFmpeg's MP4 muxer (`MP4Copy.swift`: `MP4CopyWriter`): the
+  picture and the sound Apple plays as they are, other sound as Apple Lossless by the player's converter (its usual level, not the stored one, for a
+  smaller file), text subtitles as `tx3g` tracks (`TimedTextTrack`), title, languages, chapters. Decode times of Matroska's pictures are
+  made for the whole film (`DecodeClock`, the rule of `ReorderModel` without the run-by-run start); sound frames are put back to back where
+  Matroska rounded their times. Streams described in Annex B form (transport streams) go to the muxer with start codes, or it writes empty
+  pictures (seen in the test). The index is at the file's end (no "fast start"). Not for films of linked files. `InitSegmentBuilder.describeForApple`
+  is now shared with the init segments. Evidence: `MP4CopyTests` 7 (the same bytes at the same times for five fixtures, Apple's reader
+  decodes six copies to their end, FLAC without a seam, titles, chapters, subtitles, cancel, an existing file not touched) and the remux, AVPlayer,
+  conversion and subtitle-line suites (54 tests, the 3 known issues). **Not checked:** a real film, its speed and size, a film over 4 GB,
+  Photos and Messages, Dolby Vision, HEVC whose parameter sets change in a transport stream.
 - 2026-12-16 **A Blu-ray film in several stream files plays as one** (the app's Jira EGA-35). Public: `BlurayPlaylist` (reads
   `BDMV/PLAYLIST/*.mpls`: the parts in order with their start and end, the chapters; `film(ofClip:in:)`, `isFilm(ofClip:)`,
   `folder(forStream:)`) and `BlurayTitleByteSource(playlist:clips:)` (the parts as one file on one timeline). The readers take it the way they take

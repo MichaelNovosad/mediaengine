@@ -60,7 +60,7 @@ final class AudioTranscoder: @unchecked Sendable {
     let compressionLevel: Int32
 
     init(parameters source: UnsafePointer<AVCodecParameters>, sourceTimeBase: Rational, processor: (any SoundProcessor)? = nil,
-         systemDecoding: Bool = false) throws {
+         systemDecoding: Bool = false, level: Int32? = nil) throws {
         self.processor = processor
         self.systemDecoding = systemDecoding
         guard let copy = avcodec_parameters_alloc(), avcodec_parameters_copy(copy, source) >= 0 else {
@@ -74,7 +74,7 @@ final class AudioTranscoder: @unchecked Sendable {
         let depth = max(source.pointee.bits_per_raw_sample, source.pointee.bits_per_coded_sample)
         bitDepth = depth > 16 ? min(depth, 32) : 16
         outputFormat = depth > 16 ? AV_SAMPLE_FMT_S32P : AV_SAMPLE_FMT_S16P
-        compressionLevel = Self.compressionLevel(codec: source.pointee.codec_id, channels: channels, sampleRate: sampleRate, bitDepth: Int(bitDepth))
+        compressionLevel = level ?? Self.compressionLevel(codec: source.pointee.codec_id, channels: channels, sampleRate: sampleRate, bitDepth: Int(bitDepth))
     }
 
     /// The ALAC encoder's level (the app's Jira EGA-123). At FFmpeg's default, 2, it looks for the best predictor in every frame: four

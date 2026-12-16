@@ -109,18 +109,20 @@ extension PlaybackSession {
     }
 
     /// A cue's text (escaped, with `<i>`, `<b>`, `<u>` and WebVTT's own tags) as a person reads it.
-    static func plain(_ text: String) -> String {
+    /// - Parameter keepingLines: Keep its line breaks instead of making it one line.
+    static func plain(_ text: String, keepingLines: Bool = false) -> String {
         var result = "", inTag = false
         for character in text {
             switch character {
             case "<": inTag = true
             case ">" where inTag: inTag = false
-            default: if !inTag { result.append(character.isNewline ? " " : character) }
+            default: if !inTag { result.append(character.isNewline && !keepingLines ? " " : character) }
             }
         }
         for (name, character) in [("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&lrm;", ""), ("&rlm;", ""), ("&amp;", "&")] {
             result = result.replacingOccurrences(of: name, with: character)
         }
-        return result.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        func joined(_ line: some StringProtocol) -> String { line.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        return keepingLines ? result.split(whereSeparator: \.isNewline).map(joined).filter { !$0.isEmpty }.joined(separator: "\n") : joined(result)
     }
 }

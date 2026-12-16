@@ -58,3 +58,38 @@ struct ReorderModel: Sendable, Equatable {
         return true
     }
 }
+
+/// Decode times for a video read from its start to its end without a break (a copy of the film), by the rule of ``ReorderModel``: the packet
+/// decoded `delay` places after another is decoded when that one is shown. Always increasing, never later than the picture is shown.
+struct DecodeClock {
+    private let delay: Int
+    private let frameTicks: Int64
+    private let first: Int64
+    /// The file's own decode times are sound (MPEG transport streams, MP4): they are kept.
+    private let keepsOwn: Bool
+    private var waiting: [Int64] = []                   // presentation times not used yet, in order
+    private var count = 0
+    private var previous = Int64.min
+
+    /// - Parameter opening: The first group of pictures.
+    init(opening: [MediaPacket], declaredDelay: Int, isMatroska: Bool) {
+        let model = ReorderModel.measure(opening, declaredDelay: declaredDelay)
+        delay = model.delay
+        frameTicks = max(model.frameTicks, 1)
+        first = opening.map(\.pts).min() ?? 0
+        // Matroska has no decode times: FFmpeg's guesses for it are sound only now and then.
+        keepsOwn = !isMatroska && zip(opening, opening.dropFirst()).allSatisfy { $0.dts < $1.dts } && opening.allSatisfy { $0.dts <= $0.pts }
+    }
+
+    mutating func stamp(_ packet: inout MediaPacket) {
+        if !keepsOwn {
+            waiting.insert(packet.pts, at: waiting.firstIndex { $0 > packet.pts } ?? waiting.endIndex)
+            packet.dts = count < delay ? first - Int64(delay - count) * frameTicks : waiting.removeFirst()
+            count += 1
+        }
+        if packet.dts <= previous { packet.dts = previous + 1 }
+        packet.pts = max(packet.pts, packet.dts)        // pictures with the same time, or reordered deeper than at the start
+        if packet.duration <= 0 { packet.duration = frameTicks }
+        previous = packet.dts
+    }
+}

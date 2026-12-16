@@ -93,3 +93,17 @@ enum AnnexB {
         return output
     }
 }
+
+extension AnnexB {
+    /// NAL units behind four-byte lengths (what ``PacketReader`` hands out) with start codes instead. FFmpeg's MP4 muxer wants them so in a
+    /// stream whose parameter sets it got in Annex B form: it writes the decoder configuration and the lengths itself.
+    static func withStartCodes(_ data: Data) -> Data {
+        var bytes = [UInt8](data), at = 0
+        while at + 4 <= bytes.count {
+            let length = bytes[at..<(at + 4)].reduce(0) { $0 << 8 | Int($1) }
+            bytes.replaceSubrange(at..<(at + 4), with: [0, 0, 0, 1])
+            at += 4 + length
+        }
+        return Data(bytes)
+    }
+}

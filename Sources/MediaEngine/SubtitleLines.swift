@@ -1,0 +1,126 @@
+import Foundation
+
+/// One line of a subtitle track as plain text, with its time on the film's timeline (``PlaybackSession/subtitleLines(of:progress:)``).
+public struct SubtitleLine: Sendable, Equatable {
+    public let start: TimeInterval
+    public let end: TimeInterval
+    /// Without any styling; a line break in the film is a space here.
+    public let text: String
+
+    public init(start: TimeInterval, end: TimeInterval, text: String) {
+        self.start = start
+        self.end = end
+        self.text = text
+    }
+}
+
+extension PlaybackSession {
+    /// Whether a subtitle track's lines can be read as text: every text track and every subtitle file that was added. Not picture tracks
+    /// (PGS, VobSub, DVB), and not a file whose chapters are a play list.
+    public func canReadLines(of choice: TrackChoice) -> Bool {
+        guard choice.kind == .subtitle, !choice.isBitmap else { return false }
+        if choice.isExternal { return true }
+        guard info.orderedChapters == nil, let track = info.tracks.first(where: { $0.id == choice.id }) else { return false }
+        return SubtitleText.canConvert(codec: track.codec.name)
+    }
+
+    /// Every line of a subtitle track, in the order of the film, for a host that searches them.
+    ///
+    /// The lines of an added file are there at once. A Matroska file's own lines are fetched through its index, a few hundred bytes each, also
+    /// over a network. Without such an index the whole file is read through, which is done only for a file on this device:
+    /// over a network it throws ``MediaError/unsupported(detail:)``.
+    /// - Parameter progress: 0 to 1, on a background thread. Cancelling the task stops the reading.
+    public func subtitleLines(of choice: TrackChoice, progress: (@Sendable (Double) -> Void)? = nil) async throws -> [SubtitleLine] {
+        guard canReadLines(of: choice) else { throw MediaError.unsupported(detail: "this subtitle track has no text to read") }
+        if choice.isExternal {
+            let files = externalSubtitles, index = choice.id - ServedTracks.externalSubtitleBase
+            guard files.indices.contains(index) else { throw MediaError.unsupported(detail: "this subtitle file is not part of the film") }
+            return Self.lines(files[index].shiftedCues)
+        }
+        guard let codec = info.tracks.first(where: { $0.id == choice.id })?.codec.name else { return [] }
+        let source = source.byteSource, stream = choice.id, isMatroska = info.container.kind == .matroska || info.container.kind == .webm
+        let shift = state.withLock { $0.remux?.mediaShift } ?? 0
+        let flag = CancellationFlag()
+        let cues = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[SubtitleCue], any Error>) in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(with: Result {
+                        if isMatroska, let cues = try Self.indexedCues(source, stream: stream, codec: codec, cancellation: flag, progress: progress) { return cues }
+                        guard source is FileByteSource || source is DataByteSource else {
+                            throw MediaError.unsupported(detail: "the file has no index of its subtitles, and is not read through over a network")
+                        }
+                        return try Self.readCues(source, stream: stream, codec: codec, cancellation: flag, progress: progress)
+                    })
+                }
+            }
+        } onCancel: { flag.cancel() }
+        return Self.lines(cues.map { cue in
+            var moved = cue
+            moved.start += shift
+            moved.end += shift
+            return moved
+        })
+    }
+
+    /// The track's cues through a Matroska file's index; `nil` without one.
+    static func indexedCues(_ source: any ByteSource, stream: Int, codec: String, cancellation: CancellationFlag,
+                            progress: (@Sendable (Double) -> Void)? = nil) throws -> [SubtitleCue]? {
+        try MatroskaSubtitleIndex.blocks(of: source, stream: stream, cancellation: cancellation, progress: progress)?.compactMap {
+            SubtitleText.cue(codec: codec, data: $0.data, start: $0.start, duration: $0.duration)
+        }
+    }
+
+    /// The track's cues by reading the file through.
+    static func readCues(_ source: any ByteSource, stream: Int, codec: String, cancellation: CancellationFlag,
+                         progress: (@Sendable (Double) -> Void)? = nil) throws -> [SubtitleCue] {
+        let reader = try PacketReader(source: source, cancellation: cancellation, quick: false)
+        guard reader.hasStream(stream) else { throw MediaError.corrupt(detail: "track \(stream) is not in the file when it is opened again") }
+        reader.limit(to: [stream])
+        let base = reader.timeBase(stream), length = Double(source.length ?? 0)
+        var cues: [SubtitleCue] = [], reported = 0.0
+        while let packet = try reader.next() {
+            if cancellation.isCancelled { throw MediaError.cancelled }
+            guard packet.stream == stream else { continue }
+            if let cue = SubtitleText.cue(codec: codec, data: packet.data, start: base.seconds(packet.pts), duration: base.seconds(packet.duration)) { cues.append(cue) }
+            if let progress, length > 0, packet.position >= 0 {
+                let done = min(Double(packet.position) / length, 1)
+                if done - reported >= 0.01 { reported = done; progress(done) }
+            }
+        }
+        if cancellation.isCancelled { throw MediaError.cancelled }
+        return cues
+    }
+
+    /// Cues as plain lines in the order of the film. ASS files often draw one line several times (its outline, its glow, each moving step):
+    /// the same words that follow on or overlap are one line.
+    static func lines(_ cues: [SubtitleCue]) -> [SubtitleLine] {
+        var lines: [SubtitleLine] = [], latest: [String: Int] = [:]
+        for cue in cues.sorted(by: { ($0.start, $0.end) < ($1.start, $1.end) }) {
+            let text = plain(cue.text)
+            guard !text.isEmpty else { continue }
+            if let at = latest[text], cue.start <= lines[at].end + 0.1 {
+                lines[at] = SubtitleLine(start: lines[at].start, end: max(lines[at].end, cue.end), text: text)
+            } else {
+                latest[text] = lines.count
+                lines.append(SubtitleLine(start: cue.start, end: cue.end, text: text))
+            }
+        }
+        return lines
+    }
+
+    /// A cue's text (escaped, with `<i>`, `<b>`, `<u>` and WebVTT's own tags) as a person reads it.
+    static func plain(_ text: String) -> String {
+        var result = "", inTag = false
+        for character in text {
+            switch character {
+            case "<": inTag = true
+            case ">" where inTag: inTag = false
+            default: if !inTag { result.append(character.isNewline ? " " : character) }
+            }
+        }
+        for (name, character) in [("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&lrm;", ""), ("&rlm;", ""), ("&amp;", "&")] {
+            result = result.replacingOccurrences(of: name, with: character)
+        }
+        return result.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+}

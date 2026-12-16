@@ -166,6 +166,13 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-16 **The lines of a film's subtitles as text** (the app's Search What Is Said, Jira EGA-87). Public:
+  `PlaybackSession.subtitleLines(of:progress:)`, `canReadLines(of:)`, `SubtitleLine` (start, end, plain text). An added file's lines are there
+  at once; a Matroska file's own come through its index (`MatroskaSubtitleIndex`: Cues name every subtitle block with its cluster and its
+  place in it, as mkvmerge and FFmpeg write them; zlib and header-stripped tracks unpacked; anything that does not fit the file gives no
+  index rather than wrong lines), a few hundred bytes a line, also over a network; without an index the file is read through, only on this
+  device. Several layers of one ASS line are one line. `MatroskaChapters.layout(of:)` now gives the top-level positions to both.
+  Evidence: `SubtitleLinesTests` (both ways give the same lines on five fixtures).
 - 2026-12-15 **A still of a file whose chapters are a play list** (the app's owner: every film of the library has a picture).
   `previewPicture(at:inThisFile:)`: with `inThisFile` the time is a place in the file itself, so such a file gives a still too; without it
   nothing changed (none, as its timeline is several files'). Evidence: `PreviewPictureTests.playList`.

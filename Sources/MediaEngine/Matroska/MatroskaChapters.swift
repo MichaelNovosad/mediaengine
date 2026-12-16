@@ -52,15 +52,14 @@ enum MatroskaChapters {
         return end.overflow ? nil : end.partialValue
     }
 
-    /// The segment identifier and the chapter editions of a Matroska file, or `nil` if the structure cannot be read.
-    static func read(from source: any ByteSource) -> Result? {
-        let reader = EBMLReader(source: source)
+    /// Where a segment's data starts, and where its top-level elements are by identifier: those before the first cluster, and those its seek
+    /// heads name (Chapters, Cues and Tags are often at the end). `nil` when the header cannot be read.
+    static func layout(of reader: EBMLReader) -> (dataStart: Int64, positions: [UInt32: Int64])? {
         guard let ebml = reader.header(at: 0), ebml.id == ID.ebml, let ebmlSize = ebml.size else { return nil }
         let segmentOffset = Int64(ebml.headerLength) + ebmlSize
         guard let segment = reader.header(at: segmentOffset), segment.id == ID.segment else { return nil }
         let dataStart = segmentOffset + Int64(segment.headerLength)
 
-        // The first elements of the segment, up to the first cluster, say where Info and Chapters are.
         var positions: [UInt32: Int64] = [:]
         for (header, offset) in reader.children(from: dataStart, size: segment.size, limit: 64, stopAt: ID.cluster) {
             if header.id == ID.cluster { break }
@@ -81,6 +80,13 @@ enum MatroskaChapters {
                 }
             }
         }
+        return (dataStart, positions)
+    }
+
+    /// The segment identifier and the chapter editions of a Matroska file, or `nil` if the structure cannot be read.
+    static func read(from source: any ByteSource) -> Result? {
+        let reader = EBMLReader(source: source)
+        guard let positions = layout(of: reader)?.positions else { return nil }
 
         var uid: Data?
         if let infoOffset = positions[ID.info], let info = reader.header(at: infoOffset), let size = info.size {

@@ -4,7 +4,7 @@ import Testing
 @testable import MediaEngine
 
 /// A source that is not a file (as Eiga's server connection is not).
-private final class MemorySource: ByteSource {
+final class ServerLikeSource: ByteSource {
     let base: DataByteSource
     init(_ data: Data) { base = DataByteSource(data) }
     var length: Int64? { base.length }
@@ -12,7 +12,7 @@ private final class MemorySource: ByteSource {
 }
 
 /// A Blu-ray stream made from `fixture-ts`: each 188-byte transport packet behind a 4-byte header, as an `.m2ts` file has them.
-private func bluRayStream(extra: Int = 0) throws -> Data {
+func bluRayStream(extra: Int = 0) throws -> Data {
     let ts = try Fixture.data("fixture-ts")
     var m2ts = Data(capacity: ts.count / 188 * 192 + extra * 192)
     var at = ts.startIndex
@@ -30,7 +30,8 @@ private func bluRayStream(extra: Int = 0) throws -> Data {
 
 /// The pictures a player can start from, found the way a disc's authoring tool lists them: packets of the video PID that start a PES
 /// and carry the random access flag.
-private func keyframes(of m2ts: Data, pid: Int) -> [DiscInfo.EntryPoint] {
+/// `exact`: their own times, not rounded down as a clip file does.
+func keyframes(of m2ts: Data, pid: Int, exact: Bool = false) -> [DiscInfo.EntryPoint] {
     let bytes = [UInt8](m2ts)
     var result: [DiscInfo.EntryPoint] = []
     var packet = 0
@@ -42,7 +43,7 @@ private func keyframes(of m2ts: Data, pid: Int) -> [DiscInfo.EntryPoint] {
             let at = 5 + Int(ts[4])
             let b = ts[(at + 9)..<(at + 14)].map(Int64.init)
             let pts = ((b[0] >> 1) & 0x7) << 30 | b[1] << 22 | (b[2] >> 1) << 15 | b[3] << 7 | b[4] >> 1
-            result.append(DiscInfo.EntryPoint(pid: pid, time: pts & ~0x1FF, offset: Int64(packet) * 192))
+            result.append(DiscInfo.EntryPoint(pid: pid, time: exact ? pts : pts & ~0x1FF, offset: Int64(packet) * 192))
         }
         packet += 1
     }
@@ -51,7 +52,7 @@ private func keyframes(of m2ts: Data, pid: Int) -> [DiscInfo.EntryPoint] {
 
 /// A clip information file with an entry-point map for one stream, laid out as `DiscInfo.entryPoints` reads it; fine entries that share
 /// their upper bits share a coarse entry.
-private func clipInfo(_ points: [DiscInfo.EntryPoint]) -> Data {
+func clipInfo(_ points: [DiscInfo.EntryPoint]) -> Data {
     func be(_ value: UInt64, _ count: Int) -> [UInt8] { (0..<count).map { UInt8(truncatingIfNeeded: value >> UInt64(8 * (count - 1 - $0))) } }
     var coarse: [(fine: Int, time: UInt64, packet: UInt64)] = []
     var fine: [UInt64] = []
@@ -111,7 +112,7 @@ struct BlurayEntryPointTests {
     @Test("a map that fits its stream is taken: every reader jumps straight to the keyframe at or before a time")
     func fitsAndJumps() async throws {
         let m2ts = try bluRayStream()
-        let source = MemorySource(m2ts)
+        let source = ServerLikeSource(m2ts)
         let points = keyframes(of: m2ts, pid: 0x100)
         #expect(points.count == 3)
         let session = try await PlaybackSession(source: MediaSource(byteSource: source),
@@ -135,7 +136,7 @@ struct BlurayEntryPointTests {
     @Test("a map that does not fit its stream (offsets one packet off) is left out")
     func doesNotFit() async throws {
         let m2ts = try bluRayStream(extra: 3)
-        let source = MemorySource(m2ts)
+        let source = ServerLikeSource(m2ts)
         let points = keyframes(of: m2ts, pid: 0x100).map { DiscInfo.EntryPoint(pid: $0.pid, time: $0.time, offset: $0.offset + 192) }
         let session = try await PlaybackSession(source: MediaSource(byteSource: source), disc: DiscInfo.Facts(entryPoints: points))
         let key = try #require(KeyframeIndexStore.key(for: session.source.byteSource))

@@ -11,7 +11,7 @@
 # AVAssetReader: on macOS 27.2 several readers decoding at once in one test process stop for good inside AVFoundation
 # (copyNextSampleBuffer waits forever), while one after another they pass.
 
-PLAYBACK_SUITES='AVPlayerEndToEndTests|SoftwareControllerPlaybackTests|SoftwarePipelineTests|SoftwarePipelineServerTests|InterlacedPlaybackTests|LegacyContainerPlaybackTests|ExternalAudioPlaybackTests|ExternalSubtitlePlayerTests|PlayListPlaybackTests|TrackSelectionTests|SoundProcessorPlaybackTests|RemuxTests|SoundProcessorTests'
+PLAYBACK_SUITES='AVPlayerEndToEndTests|SoftwareControllerPlaybackTests|SoftwarePipelineTests|SoftwarePipelineServerTests|InterlacedPlaybackTests|LegacyContainerPlaybackTests|ExternalAudioPlaybackTests|ExternalSubtitlePlayerTests|PlayListPlaybackTests|TrackSelectionTests|SoundProcessorPlaybackTests|RemuxTests|SoundProcessorTests|BlurayTitlePlaybackTests'
 
 # Warnings that come from Xcode's own tooling, not from our code.
 IGNORABLE_WARNINGS='Metadata extraction skipped'

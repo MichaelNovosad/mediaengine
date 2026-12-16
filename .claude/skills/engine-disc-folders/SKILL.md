@@ -42,13 +42,20 @@ GPL and excluded.
   window's packets **in file order**; sorted by time, the composition came after the palette and wiped it ("Invalid palette id 0").
 - Jumps go by byte position (`PacketReader.interpolatedSeek`, skill `engine-software-player`). **Planned (EGA-121):** the clip file also
   holds a map of keyframe positions (believed: the EP map in its CPI part); with it a jump would go straight to a keyframe.
-- Not built: playlists (`BDMV/PLAYLIST/*.mpls`: a film made of several clips), menus (BD-J, Java: not possible).
+- **A film in several stream files** (EGA-35, 2026-12-16): `BlurayPlaylist(data:)` reads `BDMV/PLAYLIST/*.mpls` (play items with start and
+  end on each file's own clock, chapter marks); `BlurayPlaylist.film(ofClip:in:)` picks the film an opened file is a part of (none when the
+  file is a film or an episode of its own); `BlurayTitleByteSource(playlist:clips:)` reads the parts as one file, cut at the clip files'
+  keyframes. The readers treat it like a DVD title (`DiscTitleSource`, `DiscTitleLayout`: places, seek points, one timeline) and leave out
+  packets outside a part's stretch. **Not checked against a real disc.**
+- Not built: menus (BD-J, Java: not possible), `.iso` images.
 
 ## In the app (PlayerApp)
 
 - `NetworkSources/DVDFolder.swift`: a VOB of a title set opens the set's longest title (`titleSource(forLocalStream:)` needs the folder
   readable: an imported folder or a Mac folder; `titleSource(forStream:server:)` lists the server folder once, downloads the IFOs and
   hands the VOBs as deferred SMB sources that connect at their first read).
+- `NetworkSources/BlurayFolder.swift`: any part of a split Blu-ray film opens the whole film, here and on a server; the playlists are read
+  biggest first (at most 60) and the first one that plays the opened file alone ends the search.
 - `PlayerCore/LibraryFolders.swift`: macOS counts a `BDMV` folder as a package (`public.avchd-collection`), so the import looks inside
   disc packages (`isDiscPackage`); a DVD folder is entered by the first file of the title set that holds the most.
 - A movie of an imported folder opens through the folder's access (`AppModel.folderAccess(for:)`): a bookmark of the stream file alone

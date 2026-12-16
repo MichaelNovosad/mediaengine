@@ -166,6 +166,17 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-16 **A Blu-ray film in several stream files plays as one** (the app's Jira EGA-35). Public: `BlurayPlaylist` (reads
+  `BDMV/PLAYLIST/*.mpls`: the parts in order with their start and end, the chapters; `film(ofClip:in:)`, `isFilm(ofClip:)`,
+  `folder(forStream:)`) and `BlurayTitleByteSource(playlist:clips:)` (the parts as one file on one timeline). The readers take it the way they take
+  a DVD title, through `DiscTitleSource` and `DiscTitleLayout`, which both have now; new for a Blu-ray: a part can be a stretch of its
+  file, so packets outside it are left out, and the keyframes come from the clip files (a title's own, not the opened file's map:
+  `PlaybackSession` no longer checks one for such a source). The layout is from public format pages (named in the code). Evidence:
+  `BlurayTitleTests` (a disc made from `fixture-ts` cut in two, each file with its tables: the same pictures at the same times as the uncut
+  stream, jumps into either file, files whose clocks jump back, a stretch of a file, damaged and random playlists, the remuxer's pieces hold
+  every packet once) and `BlurayTitlePlaybackTests` (AVPlayer, muted: across the join, three jumps, the end), with the disc, keyframe and
+  remux suites: 47 tests in 9 suites. **Not checked:** a real disc (the share was not mounted), films with many short parts, a VC-1 film in
+  several parts (the engine's own player), the subtitles across a join.
 - 2026-12-16 **The lines of a film's subtitles as text** (the app's Search What Is Said, Jira EGA-87). Public:
   `PlaybackSession.subtitleLines(of:progress:)`, `canReadLines(of:)`, `SubtitleLine` (start, end, plain text). An added file's lines are there
   at once; a Matroska file's own come through its index (`MatroskaSubtitleIndex`: Cues name every subtitle block with its cluster and its

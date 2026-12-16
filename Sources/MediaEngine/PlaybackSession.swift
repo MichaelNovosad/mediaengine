@@ -127,7 +127,8 @@ public final class PlaybackSession: @unchecked Sendable {
             if let id = info.tracks[index].containerID, let language = disc.languages[id] { info.tracks[index].language = language }
         }
         self.info = info
-        if !disc.entryPoints.isEmpty, let pid = info.videoTracks.first?.containerID {
+        // A title of several stream files has the keyframes of them all already; one file's would be taken for the whole title's.
+        if !disc.entryPoints.isEmpty, !(SharedReadCache.underlying(source.byteSource) is any DiscTitleSource), let pid = info.videoTracks.first?.containerID {
             let bytes = source.byteSource
             await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
                 DispatchQueue.global(qos: .userInitiated).async {

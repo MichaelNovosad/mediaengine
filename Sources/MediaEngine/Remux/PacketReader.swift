@@ -95,7 +95,7 @@ final class PacketReader: PacketSource {
         self.cancellation = cancellation
         self.quick = quick
         self.durationHint = durationHint
-        dvd = (SharedReadCache.underlying(source) as? DVDTitleByteSource)?.layout
+        dvd = (SharedReadCache.underlying(source) as? any DiscTitleSource)?.titleLayout
         context = try FormatContext.open(source: source, cancellation: cancellation, quick: quick)
         guard let packet = av_packet_alloc() else { throw MediaError.engine(detail: "could not allocate packet") }
         self.packet = packet
@@ -107,9 +107,10 @@ final class PacketReader: PacketSource {
 
     private let quick: Bool
     private let durationHint: Double?
-    /// A DVD title (``DVDTitleByteSource``): its packets are put on the title's timeline cell by cell, and it seeks through the
-    /// disc's time map; FFmpeg's own timestamps restart and jump between cells and its seeks by time land anywhere.
-    private let dvd: DVDTitleLayout?
+    /// A disc's title in several parts (``DVDTitleByteSource``, ``BlurayTitleByteSource``): its packets are put on the title's timeline
+    /// cell by cell, and it seeks through the disc's time map; FFmpeg's own timestamps restart and jump between cells and its seeks by
+    /// time land anywhere.
+    private let dvd: (any DiscTitleLayout)?
     /// The cell the last packet came from.
     private var dvdCell = 0
     /// DVD subtitles still being put together, per stream: the start of one subtitle and the size its first two bytes give.
@@ -405,6 +406,7 @@ final class PacketReader: PacketSource {
             let streamIndex = Int(packet.pointee.stream_index)
             if let dvd, pts != Int64.min {
                 if packet.pointee.pos >= 0, let cell = dvd.cellIndex(containingLogical: packet.pointee.pos) { dvdCell = cell }
+                if !isPlayed(pts, layout: dvd, stream: streamIndex) { continue }
                 pts = titleTicks(pts, layout: dvd, stream: streamIndex)
                 if dts != Int64.min { dts = titleTicks(dts, layout: dvd, stream: streamIndex) }
             }
@@ -665,11 +667,18 @@ final class PacketReader: PacketSource {
 
     /// A DVD title's packet time on the title's timeline (``DVDTitleLayout/placement(cell:fallback:read:)``): the cell's
     /// timestamps, unwrapped near its start, moved by the cell's offset.
-    private func titleTicks(_ ticks: Int64, layout: DVDTitleLayout, stream index: Int) -> Int64 {
+    private func titleTicks(_ ticks: Int64, layout: any DiscTitleLayout, stream index: Int) -> Int64 {
         let base = timeBase(index)
         let raw = base.convert(ticks, to: Self.ninetyKilohertz)
         let place = layout.placement(cell: dvdCell, fallback: raw, read: DVDTitleLayout.reader(source))
         return Self.ninetyKilohertz.convert(DVDTitleLayout.unwrap(raw, near: place.anchor) + place.offset, to: base)
+    }
+
+    /// Whether a packet of a disc's title belongs to the stretch of its file that the title plays.
+    private func isPlayed(_ ticks: Int64, layout: any DiscTitleLayout, stream index: Int) -> Bool {
+        let raw = timeBase(index).convert(ticks, to: Self.ninetyKilohertz)
+        let place = layout.placement(cell: dvdCell, fallback: raw, read: DVDTitleLayout.reader(source))
+        return layout.plays(DVDTitleLayout.unwrap(raw, near: place.anchor), cell: dvdCell)
     }
 
     /// Seeks by byte position through an index made by reading the file once.

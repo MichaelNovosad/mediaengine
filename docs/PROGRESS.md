@@ -166,6 +166,15 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-17 **Disc images: the files of a DVD or Blu-ray `.iso`, read in place** (the app's Jira EGA-146). Public: `DiscImage` (from any
+  `ByteSource`): its file system read from its first sectors, UDF first (1.02 to 2.60, with the metadata partition of 2.50 and later),
+  else ISO 9660 (ECMA-119, multi-extent files too); `files`, `file(_:)` (case ignored), `files(in:)`, `data(of:)`, `byteSource(for:)` (a
+  file read through the image; close, cancel and playing go to the image). Sparable and virtual UDF partitions (rewritable and recordable
+  discs) and copy protection are not read. Layouts from the published standards (ECMA-119, OSTA UDF 2.60, ECMA-167). Evidence:
+  `DiscImageTests` (images made by the system's `hdiutil` in ISO 9660, UDF 1.02, UDF 1.50 and both: every file found and byte for byte,
+  reads across sectors, the end; a file that is no image refused) with the DVD and Blu-ray title suites (16 tests); public API check ok.
+  **Not checked:** UDF 2.50's metadata partition (`hdiutil` makes only 1.02 and 1.50; real Blu-ray images use it: believed, not seen), a
+  real disc image.
 - 2026-12-16 **Subtitle lines as a SubRip file has them** (the app's subtitle editor, Jira EGA-33). `subtitleLines(of:form:progress:)`: with `.subRip` the line
   breaks and `<i>`, `<b>`, `<u>` stay; `.plain` (the default) is as before. Evidence: `SubtitleLinesTests.subRipForm` (and the same lines again when the text
   is written and read back), the suite with `MP4CopyTests`: 13 tests.

@@ -81,6 +81,37 @@ struct SubtitleLinesTests {
         }
     }
 
+    @Test("the film's own lines and an added file's are on the player's timeline; written back as a file they are shown where they were")
+    @MainActor
+    func playerTimeline() async throws {
+        let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
+        defer { session.close() }
+        let own = try #require(session.subtitleChoices.first { !$0.isExternal && session.canReadLines(of: $0) })
+        let fileTimes = try await session.subtitleLines(of: own)
+        // A file with the film's own lines at their own times, added before the player item, as the app adds a made track.
+        let srt = fileTimes.enumerated().map { index, line in
+            "\(index + 1)\n\(Self.srtTime(line.start)) --> \(Self.srtTime(line.end))\n\(line.text)\n"
+        }.joined(separator: "\n")
+        try session.add(try SubtitleTrack(data: Data(srt.utf8), name: "copy.srt"))
+        let added = try #require(session.subtitleChoices.first { $0.isExternal })
+        _ = try await session.makePlayerItem()
+
+        let shifted = try await session.subtitleLines(of: own), addedLines = try await session.subtitleLines(of: added)
+        let shift = try #require(shifted.first).start - fileTimes[0].start
+        #expect(shift > 0.001, "fixture-basic starts with AAC priming: the player shows its subtitles later (\(shift) s)")
+        #expect(abs(session.subtitleShift - shift) < 0.000_001, "\(session.subtitleShift)")
+        #expect(zip(shifted, addedLines).allSatisfy { abs($0.start - $1.start) < 0.0015 && abs($0.end - $1.end) < 0.0015 && $0.text == $1.text },
+                "the same lines at the same player times: \(shifted) \(addedLines)")
+        let back = session.fileTimes(of: shifted)
+        #expect(zip(back, fileTimes).allSatisfy { abs($0.start - $1.start) < 0.000_001 && abs($0.end - $1.end) < 0.000_001 }, "\(back)")
+        #expect(session.fileTimes(of: [SubtitleLine(start: 0, end: 0.01, text: "early")]).first?.start == 0, "nothing before the start")
+    }
+
+    private static func srtTime(_ seconds: TimeInterval) -> String {
+        let ms = Int((seconds * 1000).rounded())
+        return String(format: "%02d:%02d:%02d,%03d", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+    }
+
     @Test("one line drawn in several layers is one line; the same words later in the film are another")
     func layers() {
         func cue(_ start: Double, _ end: Double, _ text: String) -> SubtitleCue { SubtitleCue(start: start, end: end, text: text) }

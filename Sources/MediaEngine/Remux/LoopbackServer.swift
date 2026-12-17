@@ -72,6 +72,15 @@ final class LoopbackServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "dev.mediaengine.server")
     private let work = DispatchQueue(label: "dev.mediaengine.server.work", qos: .userInitiated, attributes: .concurrent)
     private let connections = Mutex<[ObjectIdentifier: NWConnection]>([:])
+    /// While AirPlay plays this session's film on another device: the same session on this device's network address, for that device to
+    /// fetch (127.0.0.1 is only this device's; an Apple TV given the loopback address loaded nothing and the film failed, Eiga's owner,
+    /// 2026-12-18). Same token, same checks; there only between ``serveNetwork()`` and ``stopNetwork()`` (or ``stop()``).
+    private let network = Mutex<NetworkListening?>(nil)
+    private struct NetworkListening {
+        let listener: NWListener
+        let host: String
+        let port: UInt16
+    }
     /// How many requests were answered successfully (diagnostics and tests).
     private let served = Mutex(0)
     var servedCount: Int { served.withLock { $0 } }
@@ -129,8 +138,78 @@ final class LoopbackServer: @unchecked Sendable {
     /// The address AVPlayer should open.
     var masterURL: URL { URL(string: "http://127.0.0.1:\(port)/\(token)/master.m3u8")! }
 
+    /// Listens on this device's network address too (Wi-Fi or Ethernet) and returns the master playlist's address there. Called again,
+    /// returns the same.
+    func serveNetwork() async throws -> URL {
+        if let active = network.withLock({ $0 }) { return Self.master(host: active.host, port: active.port, token: token) }
+        guard !stopped.withLock({ $0 }) else { throw MediaError.cancelled }
+        guard let host = LocalNetworkAddress.current() else { throw MediaError.engine(detail: "no network address to serve the film on") }
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: .any)
+        parameters.allowLocalEndpointReuse = true
+        let listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
+        let port: UInt16 = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<UInt16, any Error>) in
+            let resumed = Mutex(false)
+            listener.stateUpdateHandler = { [listener] state in
+                let result: Result<UInt16, any Error>
+                switch state {
+                case .ready: result = .success(listener.port?.rawValue ?? 0)
+                case .failed(let error): result = .failure(MediaError.engine(detail: "network server failed: \(error)"))
+                case .cancelled: result = .failure(MediaError.cancelled)
+                default: return
+                }
+                if resumed.withLock({ let was = $0; $0 = true; return was }) { return }
+                continuation.resume(with: result)
+            }
+            listener.start(queue: queue)
+        }
+        guard port != 0 else {
+            listener.cancel()
+            throw MediaError.engine(detail: "network server has no port")
+        }
+        let kept = network.withLock { state -> Bool in
+            if state != nil { return false }
+            state = NetworkListening(listener: listener, host: host, port: port)
+            return true
+        }
+        if !kept { listener.cancel() }
+        let active = network.withLock { $0 }
+        guard let active, !stopped.withLock({ $0 }) else { stopNetwork(); throw MediaError.cancelled }
+        Self.log.notice("Serving the film on the network for AirPlay, port \(active.port, privacy: .public)")
+        return Self.master(host: active.host, port: active.port, token: token)
+    }
+
+    /// Stops listening on the network address (AirPlay ended); the loopback address goes on.
+    func stopNetwork() {
+        let active = network.withLock { state -> NetworkListening? in
+            defer { state = nil }
+            return state
+        }
+        guard let active else { return }
+        active.listener.cancel()
+        Self.log.notice("Stopped serving the film on the network")
+    }
+
+    /// Whether the session is served on the network address now (tests).
+    var networkAddress: (host: String, port: UInt16)? { network.withLock { $0.map { ($0.host, $0.port) } } }
+
+    private static func isLoopback(_ host: NWEndpoint.Host) -> Bool {
+        switch host {
+        case .ipv4(let address): address == .loopback
+        case .ipv6(let address): address == .loopback
+        case .name(let name, _): name == "localhost"
+        @unknown default: false
+        }
+    }
+
+    private static func master(host: String, port: UInt16, token: String) -> URL {
+        URL(string: "http://\(host):\(port)/\(token)/master.m3u8")!
+    }
+
     func stop() {
         stopped.withLock { $0 = true }
+        stopNetwork()
         listener.cancel()
         let open = connections.withLock { state -> [NWConnection] in
             let all = Array(state.values)
@@ -275,7 +354,8 @@ final class LoopbackServer: @unchecked Sendable {
     /// Decides the response for a request. Pure given the session; used by the connection code and by tests.
     func response(for request: Request, isAbandoned: @escaping @Sendable () -> Bool = { false }) -> (status: Int, headers: [String: String], body: Data) {
         guard request.method == "GET" || request.method == "HEAD" else { return (405, ["Allow": "GET, HEAD"], Data()) }
-        let allowedHosts: Set<String> = ["127.0.0.1:\(port)", "localhost:\(port)"]
+        var allowedHosts: Set<String> = ["127.0.0.1:\(port)", "localhost:\(port)"]
+        if let active = network.withLock({ $0 }) { allowedHosts.insert("\(active.host):\(active.port)") }
         guard let host = request.headers["host"], allowedHosts.contains(host) else { return (403, [:], Data()) }
 
         let prefix = "/\(token)/"
@@ -331,7 +411,19 @@ final class LoopbackServer: @unchecked Sendable {
                 watch.arrived(data ?? Data(), closed: isComplete || error != nil)
             }
         }
+        let began = ContinuousClock.now
         let result = response(for: request, isAbandoned: { watch.hungUp })
+        // A request from another device (AirPlay): each one in the log, with what it asked for, the answer and how long it took, to see
+        // where such a device stops (the owner's MacBook fetched sound and then nothing, 2026-12-18). Paths carry only the token and a
+        // piece's name.
+        if case .hostPort(let host, _) = connection.endpoint, !Self.isLoopback(host) {
+            let name = request.path.split(separator: "/").last.map(String.init) ?? request.path
+            let range = request.headers["range"].map { " " + $0 } ?? ""
+            let took = began.duration(to: .now).components
+            let milliseconds = took.seconds * 1000 + took.attoseconds / 1_000_000_000_000_000
+            let hungUp = watch.hungUp ? ", it hung up" : ""
+            Self.log.notice("AirPlay device asked for \(name, privacy: .public) (\(request.method, privacy: .public)\(range, privacy: .public)): \(result.status, privacy: .public), \(result.body.count, privacy: .public) bytes in \(milliseconds, privacy: .public) ms\(hungUp, privacy: .public)")
+        }
         // The player hung up while the answer was made (it gave up on the piece or jumped): nothing is sent to a closed connection
         // ("Connection reset by peer" and "Broken pipe" in the log were those writes).
         if watch.hungUp {

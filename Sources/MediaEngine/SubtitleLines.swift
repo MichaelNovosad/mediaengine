@@ -40,14 +40,16 @@ extension PlaybackSession {
     ///   - progress: 0 to 1, on a background thread. Cancelling the task stops the reading.
     public func subtitleLines(of choice: TrackChoice, form: SubtitleLine.Form = .plain, progress: (@Sendable (Double) -> Void)? = nil) async throws -> [SubtitleLine] {
         guard canReadLines(of: choice) else { throw MediaError.unsupported(detail: "this subtitle track has no text to read") }
+        // The player shows every subtitle, the film's own and added files alike, later by the film's start shift: the lines are given on
+        // the player's timeline.
+        let shift = playerShift
         if choice.isExternal {
             let files = externalSubtitles, index = choice.id - ServedTracks.externalSubtitleBase
             guard files.indices.contains(index) else { throw MediaError.unsupported(detail: "this subtitle file is not part of the film") }
-            return Self.lines(files[index].shiftedCues, form: form)
+            return Self.lines(files[index].shiftedCues.map { $0.moved(by: shift) }, form: form)
         }
         guard let codec = info.tracks.first(where: { $0.id == choice.id })?.codec.name else { return [] }
         let source = source.byteSource, stream = choice.id, isMatroska = info.container.kind == .matroska || info.container.kind == .webm
-        let shift = state.withLock { $0.remux?.mediaShift } ?? 0
         let flag = CancellationFlag()
         let cues = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[SubtitleCue], any Error>) in
@@ -62,13 +64,24 @@ extension PlaybackSession {
                 }
             }
         } onCancel: { flag.cancel() }
-        return Self.lines(cues.map { cue in
-            var moved = cue
-            moved.start += shift
-            moved.end += shift
-            return moved
-        }, form: form)
+        return Self.lines(cues.map { $0.moved(by: shift) }, form: form)
     }
+
+    /// Lines on the player's timeline, as ``subtitleLines(of:form:progress:)`` gives them, moved to the timeline a subtitle file is read on:
+    /// the player shows an added file later by the film's start shift, so a host that writes lines as a file (an edited or translated
+    /// track) passes them through this first. Nothing starts before 0.
+    public func fileTimes(of lines: [SubtitleLine]) -> [SubtitleLine] {
+        let shift = playerShift
+        guard shift != 0 else { return lines }
+        return lines.map { SubtitleLine(start: max(0, $0.start - shift), end: max(0, $0.end - shift), text: $0.text) }
+    }
+
+    /// How much later than its own time the player shows a subtitle (and plays the film's sound): the remuxed film's start shift, 0 for a
+    /// film the system plays itself or before the first player item. A file's times, and those of ``soundSample(of:from:duration:)``, are
+    /// this much earlier than the player's.
+    public var subtitleShift: TimeInterval { playerShift }
+
+    private var playerShift: TimeInterval { state.withLock { $0.remux?.mediaShift } ?? 0 }
 
     /// The track's cues through a Matroska file's index; `nil` without one.
     static func indexedCues(_ source: any ByteSource, stream: Int, codec: String, cancellation: CancellationFlag,

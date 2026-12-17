@@ -102,6 +102,30 @@ struct LoopbackServerTests {
         #expect(try await fetch(server.masterURL).1.statusCode == 200)
     }
 
+    @Test("for AirPlay: served on the network address too, with the same token and checks, until that stops; the loopback address goes on")
+    func network() async throws {
+        let (server, _) = try await makeServer()
+        defer { server.stop() }
+        // Without a network (CI) there is nothing to serve on.
+        guard LocalNetworkAddress.current() != nil else { return }
+        let url = try await server.serveNetwork()
+        let host = try #require(url.host), port = try #require(url.port)
+        #expect(host != "127.0.0.1" && url.path == "/\(server.token)/master.m3u8")
+        #expect(try await server.serveNetwork() == url, "the same address when asked again")
+        #expect(try await fetch(url).1.statusCode == 200)
+        let wrong = URL(string: url.absoluteString.replacingOccurrences(of: server.token, with: String(repeating: "0", count: 32)))!
+        #expect(try await fetch(wrong).1.statusCode == 404)
+        let path = "/\(server.token)/master.m3u8"
+        #expect(server.response(for: .init(method: "GET", path: path, headers: ["host": "\(host):\(port)"])).status == 200)
+        #expect(server.response(for: .init(method: "GET", path: path, headers: ["host": "evil.example:\(port)"])).status == 403)
+        server.stopNetwork()
+        #expect(server.networkAddress == nil)
+        #expect(server.response(for: .init(method: "GET", path: path, headers: ["host": "\(host):\(port)"])).status == 403, "its address is no longer accepted")
+        try await Task.sleep(for: .milliseconds(200))
+        await #expect(throws: (any Error).self) { _ = try await fetch(url) }
+        #expect(try await fetch(server.masterURL).1.statusCode == 200, "the device's own address goes on")
+    }
+
     @Test("stopping the server ends access")
     func stops() async throws {
         let (server, _) = try await makeServer()

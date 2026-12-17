@@ -231,7 +231,9 @@ public final class HTTPByteSource: ByteSource {
         if let length, index * chunkSize >= length { return }
         let alreadyThere = state.withLock { $0.cache[index] != nil || $0.inFlight[index] != nil }
         if alreadyThere { return }
-        DispatchQueue.global(qos: .utility).async { [self] in
+        // At the readers' own priority: the engine's server (user-initiated) waits for a chunk already on its way, and a read-ahead at
+        // utility priority made it wait on a slower thread (Xcode's Thread Performance Checker in Eiga's run, 2026-12-18).
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
             _ = try? loadChunk(index, epoch: epoch)
         }
     }

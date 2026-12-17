@@ -194,6 +194,34 @@ public final class PlaybackSession: @unchecked Sendable {
         return attach(item)
     }
 
+    /// For AirPlay: an item of this film served on this device's network address too, which the AirPlay device fetches itself; the
+    /// address of ``makePlayerItem()`` is the device's own loopback, which an Apple TV cannot reach (Eiga's owner, 2026-12-18: the film
+    /// loaded on the TV, then failed). Only for films the engine remuxes; the network address is served until ``stopServingNetwork()`` or
+    /// the session closes.
+    @MainActor
+    public func makeNetworkPlayerItem() async throws -> AVPlayerItem {
+        guard info.playbackPlan.path == .remux, let server = state.withLock({ $0.server }) else {
+            throw MediaError.unsupported(detail: "only a remuxed film is served on the network")
+        }
+        let item = AVPlayerItem(url: try await server.serveNetwork())
+        await describe(item)
+        return attach(item)
+    }
+
+    /// An item on the loopback address again, after AirPlay.
+    @MainActor
+    func makeLoopbackPlayerItem() async throws -> AVPlayerItem {
+        guard let server = state.withLock({ $0.server }) else { throw MediaError.cancelled }
+        let item = AVPlayerItem(url: server.masterURL)
+        await describe(item)
+        return attach(item)
+    }
+
+    /// Stops serving the film on the network address (AirPlay ended).
+    public func stopServingNetwork() {
+        state.withLock { $0.server }?.stopNetwork()
+    }
+
     /// Title and cover art of the file, for Now Playing and the lock screen. Files that AVFoundation plays by itself
     /// carry their own. `AVPlayerItem.externalMetadata` does not exist on macOS, where an app sets
     /// `MPNowPlayingInfoCenter` itself from ``info`` and ``MediaSource/data(of:)``. Chapters are not handed to the

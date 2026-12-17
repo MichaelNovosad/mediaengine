@@ -8,6 +8,14 @@ struct SubtitleCue: Equatable, Hashable, Sendable {
     var text: String
     /// WebVTT cue settings (position and alignment), empty for the default bottom-centre placement.
     var settings = ""
+
+    /// The same cue `seconds` later.
+    func moved(by seconds: Double) -> SubtitleCue {
+        var cue = self
+        cue.start += seconds
+        cue.end += seconds
+        return cue
+    }
 }
 
 /// What a track's ASS header says that cues need: the script resolution (for `\pos`) and each style's alignment.

@@ -166,6 +166,35 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-18 **AirPlay of a remuxed film: served on the network address while AirPlay plays it** (the app's owner: "when I try to
+  translate a movie from my device to my tv it loads, then drops the movie and shows an error"; the owner chose "Build it"). Believed
+  cause, not seen (no Apple TV here; RESEARCH 1 and 16 had flagged it): the player item's address is 127.0.0.1, the device's own, and an
+  Apple TV given it by AirPlay reaches nothing. `LoopbackServer.serveNetwork()` listens on this device's Wi-Fi or Ethernet IPv4
+  (`LocalNetworkAddress`, `en*` first) with the same 128-bit path token, `GET`/`HEAD` only and the Host check (now also that address),
+  until `stopNetwork()` or `stop()`; public `PlaybackSession.makeNetworkPlayerItem()` and `stopServingNetwork()`.
+  `AVPlayerController` (its `item` is now `private(set) var`) watches `isExternalPlaybackActive` for remuxed films: when AirPlay starts,
+  the item is made again on the network address at the same place with the same sound and subtitles (`replace(with:)`), and back on the
+  loopback when it ends; the old item's failure meanwhile is not reported; both are logged (category `player`). RMX-10 progress. Evidence:
+  `LoopbackServerTests.network` (served on the network address with the same token, a wrong token 404, a foreign Host 403, the address
+  refused once stopped, the loopback goes on). **Not checked:** AirPlay itself (needs an Apple TV: the owner's check); films of the engine's
+  own player (their picture cannot go over AirPlay at all); the Local Network permission prompt on iOS when the listener starts.
+  **Then the same day (the owner's tries):** confirmed on the owner's iPad: the network address was served and the MacBook took the film; a
+  film from the drive on the iPad played over AirPlay at once; from the owner's SMB server it stalled (the link gave 2.8 MB/s for a film of
+  4.0 MB/s). Each request from an AirPlay device is logged (path, answer, bytes, time). **Subtitles go with AirPlay:** the engine draws
+  text subtitles for Eiga (`drawsASSItself`), and those stayed on the iPad; while AirPlay plays, a text track goes to the system as its
+  WebVTT rendition (the receiver draws it) and back to the engine after (`overlayChoice`, `currentSubtitle`), unless
+  `subtitlesGoWithAirPlay` is off (the owner's switch); picture subtitles stay on the device; `isAirPlaying` (observable). The HTTP source's
+  read-ahead runs at the readers' priority (`.userInitiated`; Xcode's Thread Performance Checker showed the server waiting on it).
+  Evidence: the server, session, line, byte-source and controller suites (44 tests, the 3 known issues). **Not checked:** subtitles on
+  the AirPlay screen (the owner's device).
+- 2026-12-18 **Subtitle lines on one timeline, and back to a file's times** (the app's Jira EGA-11, found by its translation test). The
+  served WebVTT shows every cue, the film's own and an added file's, later by the remux's start shift (`mediaShift`: AAC priming, the
+  B-frame lead; 44 ms in `fixture-basic`), but `subtitleLines(of:)` moved only the film's own lines by it: a track the app wrote from them
+  (an edited, synced or translated one) was shown that much late, and an added file's lines were not on the player's timeline. Now both
+  are moved by it (`SubtitleCue.moved(by:)`), and the public `PlaybackSession.fileTimes(of:)` takes it off again for a host that writes
+  lines as a file. Evidence: `SubtitleLinesTests.playerTimeline` (the film's lines and a file made of them come back at the same player
+  times after the player item; back in file times exactly) with the line and MP4 copy suites on `extended-plus` (14 tests); on the core
+  build three `MP4CopyTests` sound checks fail with and without this change (they need `extended-plus`'s decoders: believed). Exported.
 - 2026-12-17 **Disc images: the files of a DVD or Blu-ray `.iso`, read in place** (the app's Jira EGA-146). Public: `DiscImage` (from any
   `ByteSource`): its file system read from its first sectors, UDF first (1.02 to 2.60, with the metadata partition of 2.50 and later),
   else ISO 9660 (ECMA-119, multi-extent files too); `files`, `file(_:)` (case ignored), `files(in:)`, `data(of:)`, `byteSource(for:)` (a

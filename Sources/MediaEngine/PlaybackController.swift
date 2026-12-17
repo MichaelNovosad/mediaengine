@@ -113,7 +113,8 @@ public final class AVPlayerController: PlaybackController {
     public let session: PlaybackSession
     public let path: PlaybackPath
     public let player: AVPlayer
-    public let item: AVPlayerItem
+    /// The item playing. For a remuxed film it is replaced while AirPlay plays it elsewhere (``followExternalPlayback()``).
+    public private(set) var item: AVPlayerItem
     /// A layer showing the picture, for ``MediaVideoView`` (no controls); use ``player`` with `AVPlayerViewController` for the system controls.
     ///
     /// Made the first time it is asked for. An `AVPlayerLayer` watches its player from the moment it exists, also when nothing shows it,
@@ -157,10 +158,29 @@ public final class AVPlayerController: PlaybackController {
     @ObservationIgnored private var endWatcher: Task<Void, Never>?
     private static let logger = Logger(subsystem: "dev.mediaengine", category: "player")
     @ObservationIgnored private var overlay: SubtitleRenderer?
+    /// The track the engine draws (`overlay`), to hand it to the system while AirPlay plays the film and back after.
+    @ObservationIgnored private var overlayChoice: TrackChoice?
     /// 0 while the person has paused, otherwise the speed that is playing.
     @ObservationIgnored private var wantedRate: Float = 1
     /// The speed chosen with `setRate` (0.5 to 2), applied whenever playback starts.
     @ObservationIgnored private var speed: Float = 1
+    /// The item is the one served on the network address, for AirPlay.
+    @ObservationIgnored private var servesNetwork = false
+    /// AirPlay plays this film on another screen (a remuxed film, once its item is served there).
+    public private(set) var isAirPlaying = false
+    /// While AirPlay plays the film: `true` (the default) sends a text subtitle along to that screen and draws none here; `false` keeps the
+    /// subtitles on this device only (Eiga's owner, 2026-12-18: "a possibility to switch to present subtitles on the screen or on their
+    /// device"). Picture subtitles stay on this device either way.
+    public var subtitlesGoWithAirPlay = true {
+        didSet {
+            guard oldValue != subtitlesGoWithAirPlay, servesNetwork, let choice = currentSubtitle else { return }
+            Task { try? await select(choice) }
+        }
+    }
+    /// The subtitle track showing, whoever draws it.
+    @ObservationIgnored private var currentSubtitle: TrackChoice?
+    /// An item is being replaced for AirPlay or after it.
+    @ObservationIgnored private var replacingItem = false
 
     init(session: PlaybackSession, item: AVPlayerItem, path: PlaybackPath) {
         self.session = session
@@ -173,6 +193,13 @@ public final class AVPlayerController: PlaybackController {
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
+        watch(item)
+    }
+
+    /// The item's error log and its end, for the item playing.
+    private func watch(_ item: AVPlayerItem) {
+        errorWatcher?.cancel()
+        endWatcher?.cancel()
         errorWatcher = Task { @MainActor [item] in
             var seen = item.errorLog()?.events.count ?? 0
             for await _ in NotificationCenter.default.notifications(named: AVPlayerItem.newErrorLogEntryNotification, object: item) {
@@ -199,10 +226,13 @@ public final class AVPlayerController: PlaybackController {
     }
 
     private func refresh() {
+        followExternalPlayback()
         currentTime = max(item.currentTime().seconds.isFinite ? item.currentTime().seconds : 0, 0)
         session.notePlayhead(currentTime)
         rate = player.rate
         if rate != 0 { session.notePlaying() }
+        // While the item is replaced for AirPlay, the old one's failure (the TV could not reach the device's own address) is not the film's.
+        guard !replacingItem else { return }
         switch item.status {
         case .failed:
             if state != .failed { error = MediaError.engine(detail: item.error.map { "\($0)" } ?? "the player failed"); state = .failed }
@@ -259,9 +289,13 @@ public final class AVPlayerController: PlaybackController {
 
     public func select(_ choice: TrackChoice) async throws {
         if choice.kind == .audio { try await session.select(choice, on: item); return }
-        overlay?.close(); overlay = nil
+        overlay?.close(); overlay = nil; overlayChoice = nil
         let systemIDs = Set(session.subtitleChoices.map(\.id))
-        let engineDraws = choice.isBitmap || (drawsASSItself && session.overlayChoices.contains { $0.id == choice.id })
+        // While AirPlay plays the film elsewhere, a text track goes to the system, which sends it along (lines the engine draws stay on
+        // this screen: Eiga's owner, 2026-12-18, a Jellyfin film without subtitles on the Mac). Picture tracks have no text to send.
+        currentSubtitle = choice
+        let systemShows = servesNetwork && subtitlesGoWithAirPlay && systemIDs.contains(choice.id) && !choice.isBitmap
+        let engineDraws = !systemShows && (choice.isBitmap || (drawsASSItself && session.overlayChoices.contains { $0.id == choice.id }))
         if engineDraws {
             try await session.deselectSubtitles(on: item)
             let renderer = try await session.makeSubtitleRenderer(for: choice)
@@ -271,6 +305,7 @@ public final class AVPlayerController: PlaybackController {
             renderer.appearance = subtitleAppearance
             renderer.delay = subtitleDelay
             overlay = renderer
+            overlayChoice = choice
         } else if systemIDs.contains(choice.id) {
             try await session.select(choice, on: item)
         } else {
@@ -279,7 +314,7 @@ public final class AVPlayerController: PlaybackController {
     }
 
     public func deselectSubtitles() async throws {
-        overlay?.close(); overlay = nil
+        overlay?.close(); overlay = nil; overlayChoice = nil; currentSubtitle = nil
         try await session.deselectSubtitles(on: item)
     }
 
@@ -293,6 +328,60 @@ public final class AVPlayerController: PlaybackController {
         // The item's own clock rather than `currentTime`, which is refreshed every 100 ms: lines then start and end on time.
         let now = item.currentTime().seconds
         return overlay.frame(at: now.isFinite ? max(now, 0) : currentTime, size: size)
+    }
+
+    /// AirPlay started or ended for a remuxed film: the item is made again on the address the device that plays it can reach (the network
+    /// address while AirPlay plays it, the device's own loopback after), at the same place, with the same sound and subtitles. The film
+    /// played through AirPlay is logged with the route's state (category `player`).
+    private func followExternalPlayback() {
+        guard path == .remux, !replacingItem else { return }
+        let external = player.isExternalPlaybackActive
+        guard external != servesNetwork else { return }
+        replacingItem = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.replacingItem = false }
+            do {
+                let next = external ? try await self.session.makeNetworkPlayerItem() : try await self.session.makeLoopbackPlayerItem()
+                let subtitle = await self.replace(with: next)
+                self.servesNetwork = external
+                self.isAirPlaying = external
+                // The subtitles chosen go to whoever draws them now: the system while AirPlay plays the film, the engine after.
+                if let subtitle { try? await self.select(subtitle) }
+                if !external { self.session.stopServingNetwork() }
+                Self.logger.notice("AirPlay \(external ? "started" : "ended", privacy: .public): the film now comes from \(external ? "the network address" : "the device's own address", privacy: .public)")
+            } catch {
+                self.servesNetwork = external              // not tried again on every tick
+                Self.logger.error("AirPlay: the film could not be served on the network (\(String(describing: error), privacy: .public))")
+            }
+        }
+    }
+
+    /// Plays `next` in place of the item, at the same place, with the same sound chosen. Returns the subtitle track that was showing
+    /// (the system's or the one the engine draws), for the caller to choose again once it knows who draws it.
+    private func replace(with next: AVPlayerItem) async -> TrackChoice? {
+        let time = currentTime
+        let playing = wantedRate > 0
+        let audio = await session.selectedChoice(of: .audio, on: item)
+        let systemSubtitle = await session.selectedChoice(of: .subtitle, on: item)
+        let subtitle = overlayChoice ?? systemSubtitle
+        overlay?.close(); overlay = nil; overlayChoice = nil
+        next.allowedAudioSpatializationFormats = item.allowedAudioSpatializationFormats
+        if let audio { try? await session.select(audio, on: next) }
+        try? await session.deselectSubtitles(on: next)
+        item = next
+        watch(next)
+        player.replaceCurrentItem(with: next)
+        error = nil
+        state = .loading
+        await next.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        currentTime = time
+        if playing {
+            wantedRate = speed
+            player.playImmediately(atRate: speed)
+            state = .playing
+        }
+        return subtitle
     }
 
     public func close() {

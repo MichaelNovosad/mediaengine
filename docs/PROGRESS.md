@@ -166,6 +166,20 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-18 **Two console complaints fixed at their cause** (the app's owner's console; the app's Jira EGA-175, EGA-176). (1) AudioToolbox's
+  "… bytes of input provided, but packet descriptions (0) only account for 0 bytes", once per converted piece of AAC that goes through the
+  sound processor: found by counting the message per test in the system log (`systemPiecesJoin` 3 for its 3 pieces); it came from the
+  end-of-stream call `SystemAACDecoder.finish`, which gave no samples (Apple's AAC-LC decoder holds nothing back, measured 2026-11-19).
+  The call is gone; the compression level was ruled out by the same count. (2) FFmpeg's MP4 muxer warned "codec frame size is not set"
+  for every passed-through sound track (Matroska's AAC and AC-3 read without a decoder): `InitSegmentBuilder.fillFrameSize` gives the
+  codec's usual samples per frame (AAC 1024, AC-3 and E-AC-3 1536, MP3 and MP2 1152, DTS 512, Opus 960); the muxer takes the same way with
+  it (compressed sound of variable length, `movenc.c` 8543 to 8555), and our own writer makes the fragments. Evidence:
+  `SoundProcessorTests.systemDecodingQuiet` (the process's own log through `OSLogStore`: no complaint after two conversions; Mac only),
+  `systemPiecesJoin` (every sample, 1024 a packet less the priming), `InitSegmentTests.frameSize`, with the transcoding, init segment and
+  sound processor suites (17 tests). `SoundProcessorPlaybackTests.switchesLive` failed 1 of 3 runs with the old code and 1 of 3 with the
+  new under the same load (load 5 to 12, background priority): its 3 s wait for AVPlayer after a switch is too tight under load, not
+  changed by this. FFmpeg's own messages are logged privately, so the muxer warning's absence is known from its source, not seen in a log.
+  Exported (`extended-plus`).
 - 2026-12-18 **AirPlay of a remuxed film: served on the network address while AirPlay plays it** (the app's owner: "when I try to
   translate a movie from my device to my tv it loads, then drops the movie and shows an error"; the owner chose "Build it"). Believed
   cause, not seen (no Apple TV here; RESEARCH 1 and 16 had flagged it): the player item's address is 127.0.0.1, the device's own, and an

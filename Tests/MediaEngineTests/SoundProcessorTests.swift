@@ -1,6 +1,9 @@
 import AVFoundation
 import FFmpegLGPL
 import Foundation
+#if os(macOS)
+import OSLog
+#endif
 import Synchronization
 import Testing
 @testable import MediaEngine
@@ -113,6 +116,22 @@ struct SoundProcessorTests {
         }
         #expect(processor.counts.withLock { $0.stages } == 3)
     }
+
+    #if os(macOS)
+    @Test("AAC through Apple's decoder leaves no AudioToolbox complaint about packet descriptions in the log (the app's EGA-175)")
+    func systemDecodingQuiet() throws {
+        let (reader, packets) = try allPackets("fixture-basic", stream: 1)
+        let transcoder = try AudioTranscoder(parameters: reader.parameters(1), sourceTimeBase: reader.timeBase(1), processor: Gain(1),
+                                             systemDecoding: true)
+        let store = try OSLogStore(scope: .currentProcessIdentifier)
+        let before = store.position(date: Date().addingTimeInterval(-0.5))
+        _ = try transcoder.transcode(packets, stream: 1)
+        _ = try transcoder.transcode(Array(packets.prefix(10)), stream: 1)
+        let complaints = try store.getEntries(at: before, matching: NSPredicate(format: "composedMessage CONTAINS %@", "packet descriptions"))
+            .compactMap { $0 as? OSLogEntryLog }.filter { $0.subsystem == "com.apple.coreaudio" }
+        #expect(complaints.isEmpty, "\(complaints.count) complaints: \(complaints.first?.composedMessage ?? "")")
+    }
+    #endif
 
     @Test("the processor changes the converted sound, and its warm-up is not served")
     func gainApplies() throws {

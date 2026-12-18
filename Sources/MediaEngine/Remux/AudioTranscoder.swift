@@ -410,7 +410,9 @@ final class AudioTranscoder: @unchecked Sendable {
             try decoder.decode(packet) { try take($0, warmingUp: false) }
             try encode(flush: false)
         }
-        try decoder.finish { try take($0, warmingUp: false) }
+        // No end-of-stream call to the decoder: it holds nothing back (each packet's samples come with it), and that call only made
+        // AudioToolbox log "… bytes of input provided, but packet descriptions (0) only account for 0 bytes" once a piece (the app's
+        // owner's console, 2026-12-18, the app's Jira EGA-175; the samples are the same without it: `SoundProcessorTests`).
         try encode(flush: true)
         return output
     }
@@ -508,11 +510,6 @@ private final class SystemAACDecoder {
             status.pointee = .haveData
             return buffer
         }
-    }
-
-    /// What the decoder still holds.
-    func finish(into sink: (AVAudioPCMBuffer) throws -> Void) throws {
-        try pull(into: sink) { status in status.pointee = .endOfStream; return nil }
     }
 
     private func pull(into sink: (AVAudioPCMBuffer) throws -> Void,

@@ -101,6 +101,7 @@ extension InitSegmentBuilder {
     /// What Apple's players need in an MP4 stream's description beyond the copied codec parameters.
     static func describeForApple(_ stream: UnsafeMutablePointer<AVStream>, of context: UnsafeMutablePointer<AVFormatContext>) {
         guard let parameters = stream.pointee.codecpar else { return }
+        fillFrameSize(parameters)
         ensureHDR10Metadata(parameters)
         // Apple's players require the "hvc1" form of HEVC sample entries; FFmpeg defaults to "hev1".
         parameters.pointee.codec_tag = parameters.pointee.codec_id == AV_CODEC_ID_HEVC ? 0x3163_7668 : 0
@@ -111,6 +112,23 @@ extension InitSegmentBuilder {
         if let profile = dolbyVisionProfile(parameters), [5, 8].contains(profile), AppleDecoding.decodesDolbyVision {
             context.pointee.strict_std_compliance = -1                      // FF_COMPLIANCE_UNOFFICIAL
             if profile == 5 { parameters.pointee.codec_tag = 0x3168_7664 }   // 'dvh1'
+        }
+    }
+
+    /// Sound passed through as it is often comes without its samples per frame (Matroska's AAC and AC-3, read without a decoder):
+    /// FFmpeg's MP4 muxer then warns "codec frame size is not set" for every sound track (the app's owner's console, 2026-12-18, the app's
+    /// Jira EGA-176). With a frame size it takes the same way (compressed sound of variable length), so the usual samples per frame of the
+    /// codec are filled in. Sound with a fixed sample size (PCM) and a frame size already set are left as they are.
+    static func fillFrameSize(_ parameters: UnsafeMutablePointer<AVCodecParameters>) {
+        guard parameters.pointee.codec_type == AVMEDIA_TYPE_AUDIO, parameters.pointee.frame_size == 0,
+              av_get_bits_per_sample(parameters.pointee.codec_id) == 0 else { return }
+        parameters.pointee.frame_size = switch parameters.pointee.codec_id {
+        case AV_CODEC_ID_AC3, AV_CODEC_ID_EAC3: 1536
+        case AV_CODEC_ID_MP3, AV_CODEC_ID_MP2: 1152
+        case AV_CODEC_ID_ALAC, AV_CODEC_ID_FLAC: 4096
+        case AV_CODEC_ID_DTS: 512
+        case AV_CODEC_ID_OPUS: 960
+        default: 1024                                                  // AAC, and anything else compressed
         }
     }
 

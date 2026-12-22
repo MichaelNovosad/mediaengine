@@ -166,6 +166,10 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-22 **More sound files proved beside a film** (the app's Jira EGA-199): `.opus` and `.ogg` (Ogg), `.wav`, and raw `.mp2` and `.dts` files
+  play as external sound tracks; no code changed, only tests and fixtures (`ext-opus.opus`, `ext-vorbis.ogg`, `ext-pcm.wav`, recipe in
+  `make-fixtures.sh`; the raw files are made in the test from a fixture's packets). `ExternalAudioFileTests.refusing` expected DTS to be
+  refused in every variant: only where no DTS decoder is built in. **Checked:** `ExternalAudio*` 15 tests in 3 suites, core and extended-plus.
 - 2026-12-22 **Tests name the issue, not a real film** (the app's Jira EGA-203; owner: tests must "be generic and cover this issue
   without a need to have this video available"). The engine's tests already ran on generated fixtures only; what named real films is gone:
   `SoftwareControllerPlaybackTests.endNotice` is named after the issue (the last picture ends short of the container's length),

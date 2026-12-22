@@ -9,7 +9,8 @@ private func audioURL(_ name: String) -> URL { Fixture.root.appendingPathCompone
 struct ExternalAudioFileTests {
     @Test("each format is opened, with the codec, whether it needs converting, and a name", arguments: [
         ("ext-aac.m4a", "AAC", false), ("ext-aac.aac", "AAC", false), ("ext-ac3.ac3", "AC-3", false),
-        ("ext-flac.flac", "FLAC", true), ("ext-opus.mka", "Opus", true),
+        ("ext-flac.flac", "FLAC", true), ("ext-opus.mka", "Opus", true), ("ext-opus.opus", "Opus", true), ("ext-vorbis.ogg", "Vorbis", true),
+        ("ext-pcm.wav", "PCM", true),
     ])
     func formats(file: String, codec: String, transcodes: Bool) async throws {
         let track = try await AudioTrack(url: audioURL(file))
@@ -33,7 +34,10 @@ struct ExternalAudioFileTests {
 
     @Test("files without audio the player can play are refused with a reason")
     func refusing() async throws {
-        await #expect(throws: MediaError.self) { _ = try await AudioTrack(url: Fixture.url("fixture-licensed-audio")) }       // DTS and TrueHD only
+        // DTS and TrueHD only: refused where neither decoder is built in, else the DTS plays.
+        if MediaEngine.availableProfiles.isDisjoint(with: [.dtsCore, .licensedAudio]) {
+            await #expect(throws: MediaError.self) { _ = try await AudioTrack(url: Fixture.url("fixture-licensed-audio")) }
+        }
         await #expect(throws: MediaError.self) { _ = try await AudioTrack(url: audioURL("missing.flac")) }
         await #expect(throws: MediaError.self) {
             _ = try await AudioTrack(source: MediaSource(byteSource: DataByteSource(Data("not media".utf8))), name: "x.mka")
@@ -65,7 +69,7 @@ struct ExternalAudioSessionTests {
     }
 
     @Test("the master playlist offers the file as a rendition and serves its init segment and fragments", arguments: [
-        "ext-aac.m4a", "ext-aac.aac", "ext-ac3.ac3", "ext-flac.flac", "ext-opus.mka",
+        "ext-aac.m4a", "ext-aac.aac", "ext-ac3.ac3", "ext-flac.flac", "ext-opus.mka", "ext-opus.opus", "ext-vorbis.ogg", "ext-pcm.wav",
     ])
     func served(file: String) async throws {
         let external = try await AudioTrack(url: audioURL(file))
@@ -80,6 +84,38 @@ struct ExternalAudioSessionTests {
         }
         #expect(samples > 20, "\(file): \(samples) samples")
         #expect(try session.resource(path: "audio-20000-99.m4s") == nil && (try session.resource(path: "audio-20001-0.m4s")) == nil)
+    }
+
+    /// A sound file that is nothing but its frames, as `.mp2` and `.dts` files are: made here from the packets of a fixture's track (the
+    /// fixture tool writes no such files).
+    @Test("a raw MP2 or DTS file plays as a rendition where its decoder is built in", arguments: [
+        RawSound(fixture: "fixture-avi-audio", stream: 2, name: "Dub.mp2", profile: .extended),
+        RawSound(fixture: "fixture-licensed-audio", stream: 1, name: "Dub.dts", profile: .dtsCore),
+    ])
+    func rawFrames(sound: RawSound) async throws {
+        let frames = try allPackets(sound.fixture, stream: sound.stream).packets.reduce(into: Data()) { $0.append($1.data) }
+        let source = MediaSource(byteSource: DataByteSource(frames))
+        guard MediaEngine.availableProfiles.contains(sound.profile) else {
+            await #expect(throws: MediaError.self) { _ = try await AudioTrack(source: source, name: sound.name) }
+            return
+        }
+        let track = try await AudioTrack(source: source, name: sound.name)
+        let length = try #require(track.duration, "\(sound.name) has no duration")
+        let session = try await session("fixture-opus-vorbis", [track])                 // 14 s in three segments
+        var played = 0.0
+        for index in session.plan.segments.indices {
+            let fragment = try #require(try session.resource(path: "audio-20000-\(index).m4s")).data
+            played += Double(fragmentFacts(fragment)?.totalDuration ?? 0) / Double(session.timescale(20_000))
+        }
+        #expect(length > 1 && abs(played - min(length, 14)) < 0.2, "\(sound.name): \(played) s of \(length) s")
+    }
+
+    struct RawSound: Sendable, CustomTestStringConvertible {
+        var fixture: String
+        var stream: Int
+        var name: String
+        var profile: CodecProfile
+        var testDescription: String { name }
     }
 
     @Test("a delay places the audio later on the timeline: seven seconds of delay puts a 3 s file in the second segment")

@@ -143,7 +143,7 @@ log "fixture-multi.mkv  (3 s: four audio tracks incl. two English and a duplicat
   -disposition:s:0 default -disposition:s:1 hearing_impaired -disposition:s:2 forced \
   -f matroska fixture-multi.mkv
 
-log "audio/ext-*  (external audio files: m4a/AAC, aac/ADTS, flac, ac3, mka/Opus; 3 s of a 700 Hz sine, mono)"
+log "audio/ext-*  (external audio files: m4a/AAC, aac/ADTS, flac, ac3, mka/Opus, opus, ogg/Vorbis, wav; 3 s of a 700 Hz sine, mono, Vorbis stereo)"
 mkdir -p audio
 SINE="sine=frequency=700:sample_rate=48000:duration=3"
 "$FF" -v error -y -f lavfi -i "$SINE" -c:a aac_at -b:a 64k -metadata:s:a:0 language=eng -f mp4 audio/ext-aac.m4a
@@ -151,6 +151,9 @@ SINE="sine=frequency=700:sample_rate=48000:duration=3"
 "$FF" -v error -y -f lavfi -i "$SINE" -c:a flac audio/ext-flac.flac
 "$FF" -v error -y -f lavfi -i "$SINE" -c:a ac3 -b:a 96k -f ac3 audio/ext-ac3.ac3
 "$FF" -v error -y -f lavfi -i "$SINE" -c:a opus -strict -2 -b:a 48k -metadata:s:a:0 language=jpn -metadata:s:a:0 title="Japanese dub" -f matroska audio/ext-opus.mka
+"$FF" -v error -y -f lavfi -i "$SINE" -c:a opus -strict -2 -b:a 48k -f ogg audio/ext-opus.opus
+"$FF" -v error -y -f lavfi -i "$SINE" -ac 2 -c:a vorbis -strict -2 -f ogg audio/ext-vorbis.ogg
+"$FF" -v error -y -f lavfi -i "$SINE" -c:a pcm_s16le -f wav audio/ext-pcm.wav
 
 log "fixture-ordered.mkv, fixture-ordered-missing.mkv, fixture-linked-opening.mkv  (ordered chapters that play a separate file; scripts/make-ordered-fixtures.py patches the bytes)"
 "$FF" -v error -y \

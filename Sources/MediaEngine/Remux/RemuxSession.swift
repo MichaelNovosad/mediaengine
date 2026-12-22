@@ -1270,10 +1270,13 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
                 }
             }
             let fileBits = info.fileSize.map { Double($0) * 8 / max(plan.totalDuration, 1) }
-            let bandwidth = Int(output.track.bitrate.map(Double.init) ?? info.bitrate.map(Double.init) ?? fileBits ?? 4_000_000)
+            let average = output.track.bitrate.map(Double.init) ?? info.bitrate.map(Double.init) ?? fileBits ?? 4_000_000
+            // HLS's BANDWIDTH is the peak: the densest piece by the index's byte positions (a tenth more for rounding), else twice the
+            // average, never under the average (it was the average, and AVPlayer logged "Segment exceeds specified bandwidth", -12318).
+            let peak = max(plan.peakBytesPerSecond.map { $0 * 8 * 1.1 } ?? average * 2, average)
             return HLSPlaylists.VideoRendition(codecs: codecs, width: details.width, height: details.height,
-                                               frameRate: details.frameRate, range: range, bandwidth: max(bandwidth, 1),
-                                               supplementalCodecs: supplemental)
+                                               frameRate: details.frameRate, range: range, bandwidth: max(Int(peak), 1),
+                                               averageBandwidth: max(Int(average), 1), supplementalCodecs: supplemental)
         }
         let defaultID = audioIndices.first { outputs[$0]?.track.isDefault == true } ?? audioIndices.first
         // With the sound through the processor from the start, the default track's copy is the default rendition.

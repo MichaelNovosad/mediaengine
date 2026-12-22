@@ -13,6 +13,9 @@ struct SegmentPlan: Equatable, Sendable {
 
     var segments: [Segment]
     var totalDuration: Double
+    /// Bytes a second of the densest segment, from the index's byte positions (`nil` without them): the peak the master playlist
+    /// declares, as HLS asks (AVPlayer logged "Segment exceeds specified bandwidth for variant" when it got the film's average).
+    var peakBytesPerSecond: Double? = nil
 
     /// Largest segment worth holding in memory: a segment is read, copied and written out in one piece, so peak
     /// memory is a few times this. Bitrates around 80 Mbps would otherwise make 6-second segments of 60 MB.
@@ -67,7 +70,22 @@ struct SegmentPlan: Equatable, Sendable {
         let segments = (0..<(boundaries.count - 1)).map {
             Segment(index: $0, start: boundaries[$0], end: boundaries[$0 + 1])
         }
-        return SegmentPlan(segments: segments, totalDuration: duration)
+        return SegmentPlan(segments: segments, totalDuration: duration,
+                           peakBytesPerSecond: peakRate(of: segments, keyframes: keyframes, positions: positions))
+    }
+
+    /// The densest segment's bytes a second, where the byte positions of both its ends are known (segments under a second are left out:
+    /// the positions of Matroska's clusters are too coarse for them).
+    private static func peakRate(of segments: [Segment], keyframes: [Double], positions: [Int64?]?) -> Double? {
+        guard let positions, positions.count == keyframes.count else { return nil }
+        var at: [Double: Int64] = [:]
+        for (time, position) in zip(keyframes, positions) { if let position { at[time] = position } }
+        var peak: Double?
+        for (segment, next) in zip(segments, segments.dropFirst()) where segment.duration >= 1 {
+            guard let start = at[segment.start], let end = at[next.start], end > start else { continue }
+            peak = max(peak ?? 0, Double(end - start) / segment.duration)
+        }
+        return peak
     }
 
     /// The segment that contains `time` (clamped to the first or last segment).

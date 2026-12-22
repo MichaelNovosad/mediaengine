@@ -25,7 +25,7 @@ struct HLSPlaylistTests {
     @Test("with a picture: every track in its group, the variant names both groups, copies and forced subtitles chosen as they should")
     func full() {
         let video = HLSPlaylists.VideoRendition(codecs: "avc1.640028", width: 1920, height: 1080, frameRate: 23.976, range: "PQ",
-                                                bandwidth: 8_000_000)
+                                                bandwidth: 8_000_000, averageBandwidth: 5_000_000)
         let subtitles = [HLSPlaylists.SubtitleRendition(id: 7, name: "Signs \"and\" songs", language: "en", isDefault: false, isForced: true,
                                                         isHearingImpaired: false),
                          HLSPlaylists.SubtitleRendition(id: 8, name: "SDH", language: "en", isDefault: false, isForced: false,
@@ -37,6 +37,7 @@ struct HLSPlaylistTests {
         let variant = all.first { $0.hasPrefix("#EXT-X-STREAM-INF:") } ?? ""
         #expect(variant.contains("AUDIO=\"audio\"") && variant.contains("SUBTITLES=\"subs\"") && variant.contains("VIDEO-RANGE=PQ"))
         #expect(variant.contains("CODECS=\"avc1.640028,mp4a.40.2\"") && variant.contains("FRAME-RATE=23.976"))
+        #expect(variant.contains("BANDWIDTH=8000000,") && variant.contains("AVERAGE-BANDWIDTH=5000000"), "the peak and the average apart")
         #expect(all.last == "video.m3u8")
         let copy = all.first { $0.contains("processed 1") } ?? ""
         #expect(copy.contains("DEFAULT=NO") && copy.contains("AUTOSELECT=NO"), "the player never picks a processed copy by itself")

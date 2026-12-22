@@ -9,7 +9,9 @@ enum HLSPlaylists {
         var height: Int
         var frameRate: Double?
         var range: String?              // "PQ", "HLG" or nil for SDR
+        /// The peak bits a second (the densest piece), and the film's average.
         var bandwidth: Int
+        var averageBandwidth: Int? = nil
         /// Dolby Vision profile 8 on a device that decodes it: "dvh1.08.06/db1p" (Apple's HLS authoring specification).
         var supplementalCodecs: String? = nil
     }
@@ -63,7 +65,8 @@ enum HLSPlaylists {
         }
         if let video {
             let codecs = ([video.codecs] + audio.prefix(1).map(\.codecs)).joined(separator: ",")
-            var attributes = ["BANDWIDTH=\(video.bandwidth)", "AVERAGE-BANDWIDTH=\(video.bandwidth)", "CODECS=\(quoted(codecs))",
+            var attributes = ["BANDWIDTH=\(video.bandwidth)", "AVERAGE-BANDWIDTH=\(min(video.averageBandwidth ?? video.bandwidth, video.bandwidth))",
+                              "CODECS=\(quoted(codecs))",
                               "RESOLUTION=\(video.width)x\(video.height)"]
             if let rate = video.frameRate { attributes.append("FRAME-RATE=\(String(format: "%.3f", rate))") }
             if let range = video.range { attributes.append("VIDEO-RANGE=\(range)") }

@@ -83,6 +83,10 @@ struct SegmentPlanTests {
             #expect(bytes(segment) <= SegmentPlan.defaultMaxSegmentBytes, "segment \(segment.index) spans \(bytes(segment) / 1_048_576) MB")
         }
         #expect(plan.segments.count > SegmentPlan.make(keyframes: keyframes, duration: 30).segments.count)
+        // The densest segments are the burst's: 8 MB a second, the peak the master playlist declares.
+        let peak = plan.peakBytesPerSecond ?? 0
+        #expect(abs(peak - 8 * 1_048_576) < 0.01 * 8 * 1_048_576, "\(peak)")
+        #expect(SegmentPlan.make(keyframes: keyframes, duration: 30).peakBytesPerSecond == nil, "no positions, no peak")
     }
 
     @Test("a single GOP above the cap is not split, and unknown positions are ignored")

@@ -166,6 +166,14 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-22 **The master playlist declares a peak, not the average** (found in the app's log while checking the owner's Jellyfin episode:
+  AVPlayer's error log "CoreMediaErrorDomain -12318: Segment exceeds specified bandwidth for variant"). HLS's `BANDWIDTH` is the peak of the
+  segments; the engine gave the film's average there (and as `AVERAGE-BANDWIDTH`). Now `SegmentPlan.peakBytesPerSecond` is the densest
+  segment's rate from the index's byte positions (segments of a second or more), `BANDWIDTH` that peak with a tenth more (twice the average
+  without positions, never under the average), `AVERAGE-BANDWIDTH` the average (`HLSPlaylists.VideoRendition.averageBandwidth`).
+  **Evidence:** `SegmentPlanTests.positionsCapBursts` (the burst's 8 MB a second is the peak; none without positions),
+  `HLSPlaylistTests.full` (the two apart), the remux suites (26), `AVPlayerEndToEndTests` (9, the 3 known issues as before). **Not checked:**
+  that the message is gone in the owner's app (needs its next build).
 - 2026-12-22 **`SoundPrinter.listen`**: a host hears every piece of sound the printer is given (mono 16 kHz, with its time), on the thread
   that gives it, to analyse the same sound itself without decoding the film again (the app runs Apple's music and speech classifier on it,
   for a first episode's credits). **Evidence:** `SoundPrintTests` 8 (new: `listener`); exported (`extended-plus`).

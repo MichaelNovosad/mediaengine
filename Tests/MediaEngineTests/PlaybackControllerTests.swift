@@ -192,7 +192,7 @@ struct SoftwareControllerPlaybackTests {
         #expect(updates >= 1, "the time stream gives the time")
     }
 
-    @Test("AVPlayer's word that the item played to its end ends the film, also short of the container's length (Fool Night episode 2)")
+    @Test("AVPlayer's word that the item played to its end ends the film, also when its last picture ends short of the container's length")
     func endNotice() async throws {
         let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
         let player = try #require(try await session.makeController() as? AVPlayerController)

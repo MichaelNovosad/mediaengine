@@ -11,7 +11,7 @@ struct TrackTitleTests {
 
     @Test("a translator's or studio's name gets the language after it, as VLC shows it")
     func studio() {
-        #expect(name("LostFilm", "ru") == "LostFilm - [Russian]")
+        #expect(name("VoxHouse", "ru") == "VoxHouse - [Russian]")
         #expect(name("Commentary", "en") == "Commentary - [English]")
         #expect(name("Dialogue", "en") == "Dialogue - [English]")
         #expect(name("Commentary (2)", "en") == "Commentary (2) - [English]")
@@ -32,15 +32,15 @@ struct TrackTitleTests {
     func regionAndUnknown() {
         #expect(name("Dublagem", "pt-PT") == "Dublagem - [Portuguese (Portugal)]")
         #expect(name("Subtitles", "zh-Hans") == "Subtitles - [Chinese]", "the default script and region are dropped")
-        #expect(name("LostFilm", nil) == "LostFilm")
-        #expect(name("LostFilm", "und") == "LostFilm")
+        #expect(name("VoxHouse", nil) == "VoxHouse")
+        #expect(name("VoxHouse", "und") == "VoxHouse")
     }
 
     @Test("the language is named in the person's own language; three-letter codes, as Matroska files carry, work; an empty title becomes the language")
     func localizedAndCodes() {
-        #expect(name("Kerob", "ru", in: Locale(identifier: "de_DE")) == "Kerob - [Russisch]")
+        #expect(name("Kerovo", "ru", in: Locale(identifier: "de_DE")) == "Kerovo - [Russisch]")
         #expect(name("Deutsch", "de", in: Locale(identifier: "de_DE")) == "Deutsch")
-        #expect(name("LostFilm", "rus") == "LostFilm - [Russian]")
+        #expect(name("VoxHouse", "rus") == "VoxHouse - [Russian]")
         #expect(name("Studio", "eng") == "Studio - [English]")
         #expect(name("", "fr") == "[French]")
     }

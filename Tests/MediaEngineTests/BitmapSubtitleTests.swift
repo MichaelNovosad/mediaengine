@@ -113,7 +113,7 @@ struct BitmapSubtitleTests {
         #expect(backend.render(at: 1.0, size: size, loaded: loaded).images.count == 1)
 
         // The window after the jump begins in the middle of the second picture's display set: its composition was not read. Its end
-        // segment drew the first picture's composition again (the app's owner, 2026-11-19, Lost in Translation).
+        // segment drew the first picture's composition again (seen after jumps in a Blu-ray film, 2026-11-19).
         let second = parts.filter { $0.set == 2 }
         #expect(second.first?.kind == 0x16, "a display set begins with its composition")
         backend.add(second.dropFirst().map(\.event))

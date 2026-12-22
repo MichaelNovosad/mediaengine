@@ -166,6 +166,15 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-22 **Tests name the issue, not a real film** (the app's Jira EGA-203; owner: tests must "be generic and cover this issue
+  without a need to have this video available"). The engine's tests already ran on generated fixtures only; what named real films is gone:
+  `SoftwareControllerPlaybackTests.endNotice` is named after the issue (the last picture ends short of the container's length),
+  `BitmapSubtitleTests` says where the bug was seen without the film, `TrackTitleTests` and `ChapterTests` use invented studio names and
+  chapter titles. `commit-with-tests` points to the new global skill `generic-tests`. No source changed; film names stay in some source
+  comments (`PlaybackController.swift`, `SubtitleRenderer.swift`, `RemuxSession.swift`, `PacketReader.swift` and others). Commit: this one
+  (`[EGA-203]: Tests - …`). **Checked:** `swift test --no-parallel --filter` on `ChapterTests`, `BitmapSubtitleTests`, `TrackTitleTests`
+  and `SoftwareControllerPlaybackTests/endNotice`: 19 tests in 4 suites passed, no warnings. **Not checked:** `scripts/check.sh` and the
+  other suites (unchanged).
 - 2026-12-22 **The master playlist declares a peak, not the average** (found in the app's log while checking the owner's Jellyfin episode:
   AVPlayer's error log "CoreMediaErrorDomain -12318: Segment exceeds specified bandwidth for variant"). HLS's `BANDWIDTH` is the peak of the
   segments; the engine gave the film's average there (and as `AVERAGE-BANDWIDTH`). Now `SegmentPlan.peakBytesPerSecond` is the densest

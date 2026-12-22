@@ -28,6 +28,7 @@ broad checks wait for the owner's word, nothing is pushed, one part at a time, n
   - App: `Packages/<Package>/Tests` (PlayerCore, NetworkSources, Entitlements, Analytics), the app target's `Tests/EigaTests`; UI tests
     in `Tests/EigaUITests` are written but run only on the owner's word (they need simulators).
 - Silent: every `PlaybackController` and `AVPlayer` in a test is muted; a test that plays sound asserts it is muted.
+- Generic: tests follow the global `generic-tests` skill (owner, 2026-12-22, EGA-203): each targets the issue with invented names and generated or stand-in data, never one real film, share, server or device.
 - What a test cannot show here (the owner's films on the share, real hardware, sound by ear): measure it instead (skill
   `engine-share-check`) and say what stays unverified.
 

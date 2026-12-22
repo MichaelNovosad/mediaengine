@@ -39,8 +39,8 @@ struct ChapterTests {
 
     @Test("story chapters, near misses and empty titles stay content")
     func content() {
-        for title in ["Part A", "Chapter 3", "Opening Scene", "Ending Explained", "The Opening of the Door", "Operation Overlord",
-                      "Edward", "Edge of Tomorrow", "Creditors", "Nextdoor", "", "   "] {
+        for title in ["Part A", "Chapter 3", "Opening Scene", "Ending Explained", "The Opening of the Door", "Operation Paper Lantern",
+                      "Edward", "Edge of the Map", "Creditors", "Nextdoor", "", "   "] {
             #expect(kind(title) == .content, "\(title)")
         }
         #expect(kind(nil) == .content)

@@ -166,6 +166,13 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-22 **The engine's own player rests its extras on a hot or power-saving device** (the app's Jira EGA-162): `WorkBudget` from
+  `ProcessInfo.thermalState` and Low Power Mode, looked at every two seconds (`WorkBudgetGauge`). Serious heat or Low Power Mode: Enhanced
+  Quality rests; critical heat: deinterlacing too (moving edges then show combing, so it goes last; a player that is late already skips
+  it by itself). Decoding, sound and subtitles are never cut. Not done from the ticket: reading ahead less (the same bytes are read and
+  converted in the end, so it saves no work). Exported (extended-plus). **Checked:** `WorkBudgetTests` 2,
+  `SoftwarePipelineTests.extrasRest` in all three states, 17 tests in 6 suites one at a time (extended-plus). Side by side at background
+  priority the tests that count pictures fail from the load. **Not checked:** a device that is really hot; what it saves (app EGA-161).
 - 2026-12-22 **More sound files proved beside a film** (the app's Jira EGA-199): `.opus` and `.ogg` (Ogg), `.wav`, and raw `.mp2` and `.dts` files
   play as external sound tracks; no code changed, only tests and fixtures (`ext-opus.opus`, `ext-vorbis.ogg`, `ext-pcm.wav`, recipe in
   `make-fixtures.sh`; the raw files are made in the test from a fixture's packets). `ExternalAudioFileTests.refusing` expected DTS to be

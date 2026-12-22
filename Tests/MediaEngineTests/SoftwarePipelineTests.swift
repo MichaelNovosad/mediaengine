@@ -10,11 +10,14 @@ private let isExtendedBuild = MediaEngine.availableProfiles.contains(.extended)
 /// The software video path on its own: decode, queue, clock (extended build only: the decoders are in it).
 @Suite("Software video pipeline", .serialized)
 struct SoftwarePipelineTests {
-    private func pipeline(_ name: String) async throws -> (SoftwareVideoPipeline, Int, MediaInfo) {
+    /// `budget`: what the device would say; the tests do not depend on the heat or the power mode of the machine they run on.
+    private func pipeline(_ name: String, budget: WorkBudget = .full) async throws -> (SoftwareVideoPipeline, Int, MediaInfo) {
         let info = try await Fixture.probe(name)
         let reader = try PacketReader(source: FileByteSource(url: Fixture.url(name)), cancellation: CancellationFlag())
         let index = try #require(info.videoTracks.first?.id)
-        let pipeline = try await MainActor.run { try SoftwareVideoPipeline(reader: reader, stream: index, frameRate: info.videoTracks.first?.video?.frameRate) }
+        let pipeline = try await MainActor.run {
+            try SoftwareVideoPipeline(reader: reader, stream: index, frameRate: info.videoTracks.first?.video?.frameRate, gauge: WorkBudgetGauge { budget })
+        }
         return (pipeline, index, info)
     }
 
@@ -55,6 +58,49 @@ struct SoftwarePipelineTests {
         let stats = pipeline.currentStatistics
         #expect(stats.queued > 0 && stats.enhanced == stats.queued, "\(stats)")
         await pipeline.close()
+    }
+
+    @Test("a hot or power-saving device: Enhanced Quality rests first, deinterlacing only when it is very hot; every picture still comes",
+          .enabled(if: isExtendedBuild), arguments: [WorkBudget.full, .eased, .least])
+    func extrasRest(budget: WorkBudget) async throws {
+        let (pipeline, _, _) = try await pipeline("fixture-interlaced-tff", budget: budget)
+        let ended = Mutex(false)
+        let shown = Mutex<[Bool]>([])
+        pipeline.onFrame { frame in shown.withLock { $0.append(frame.wasDeinterlaced) } }
+        pipeline.onEnd { ended.withLock { $0 = true } }
+        pipeline.setEnhancing(true)
+        // Without a running clock no picture is late, so nothing but the budget decides.
+        await pipeline.start(at: 0)
+        pipeline.synchronizer.setRate(1, time: .zero)
+        #expect(await waitUntil(20) { ended.withLock { $0 } }, "\(pipeline.currentStatistics)")
+        let stats = pipeline.currentStatistics, deinterlaced = shown.withLock { $0 }
+        #expect(!deinterlaced.isEmpty && stats.queued == deinterlaced.count)
+        if budget > .full { #expect(stats.enhanced == 0, "\(stats)") }
+        if budget == .least { #expect(!deinterlaced.contains(true)) } else { #expect(deinterlaced.contains(true)) }
+        await pipeline.close()
+    }
+}
+
+@Suite("Extra work on a hot or power-saving device")
+struct WorkBudgetTests {
+    @Test("heat and Low Power Mode decide", arguments: [
+        (ProcessInfo.ThermalState.nominal, false, WorkBudget.full), (.fair, false, .full), (.nominal, true, .eased), (.fair, true, .eased),
+        (.serious, false, .eased), (.serious, true, .eased), (.critical, false, .least), (.critical, true, .least),
+    ])
+    func rules(heat: ProcessInfo.ThermalState, savesPower: Bool, budget: WorkBudget) {
+        #expect(WorkBudget(heat: heat, savesPower: savesPower) == budget)
+    }
+
+    @Test("the device is looked at once in a while, and a change is told once")
+    func gauge() {
+        let device = Mutex(WorkBudget.full), looks = Mutex(0)
+        let gauge = WorkBudgetGauge(every: .seconds(2)) { looks.withLock { $0 += 1 }; return device.withLock { $0 } }
+        let start = ContinuousClock.now
+        #expect(gauge.now(start) == (.full, false))
+        device.withLock { $0 = .eased }
+        #expect(gauge.now(start + .seconds(1)) == (.full, false) && looks.withLock { $0 } == 1)
+        #expect(gauge.now(start + .seconds(3)) == (.eased, true))
+        #expect(gauge.now(start + .seconds(6)) == (.eased, false) && looks.withLock { $0 } == 3)
     }
 }
 

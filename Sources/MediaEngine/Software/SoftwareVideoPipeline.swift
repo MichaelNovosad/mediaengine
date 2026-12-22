@@ -100,6 +100,8 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
     /// Enhanced Quality: wanted or not, and the scaler (made when first wanted; used only by the feeding task).
     private let enhancing = Mutex(false)
     private let enhancer = PictureEnhancer()
+    /// Whether the extras (Enhanced Quality, deinterlacing) may run: not on a device that is hot or saves power.
+    private let gauge: WorkBudgetGauge
     private let lateTolerance = 0.12
     private static let logger = Logger(subsystem: "dev.mediaengine", category: "player")
     private static func milliseconds(_ duration: Duration) -> Int {
@@ -107,7 +109,9 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
     }
 
     @MainActor
-    init(reader: PacketReader, stream: Int, frameRate: Double?, readRetries: Int = 20, retryWait: Duration = .milliseconds(500)) throws {
+    init(reader: PacketReader, stream: Int, frameRate: Double?, readRetries: Int = 20, retryWait: Duration = .milliseconds(500),
+         gauge: WorkBudgetGauge = WorkBudgetGauge()) throws {
+        self.gauge = gauge
         self.readRetries = readRetries
         self.retryWait = retryWait
         layer = AVSampleBufferDisplayLayer()
@@ -191,9 +195,14 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
         var failures = 0
         var repositioning = unplaced
         while !Task.isCancelled {
+            let (budget, budgetChanged) = gauge.now()
+            if budgetChanged {
+                Self.logger.notice("Software video: extras \(budget == .full ? "run again" : budget == .eased ? "rest (enhancement): heat or Low Power Mode" : "rest (enhancement, deinterlacing): the device is very hot", privacy: .public)")
+            }
             // The next picture at or after the seek target, in presentation order.
             var next: DecodedFrame?
             while next == nil {
+                if budget >= .least { decoder.skipDeinterlacing(next: 1) }
                 let lateBefore = !first && synchronizer.rate > 0 ? synchronizer.currentTime().seconds - lateTolerance : -.infinity
                 let frame = decoder.receive(discardingBefore: discardBefore, lateBefore: lateBefore)
                 let skipped = decoder.takeSkippedLate()
@@ -249,7 +258,7 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
                 continue
             }
             var shown = frame
-            if enhancing.withLock({ $0 }), let better = await enhancer.enhance(frame.pixelBuffer, time: frame.time) {
+            if budget < .eased, enhancing.withLock({ $0 }), let better = await enhancer.enhance(frame.pixelBuffer, time: frame.time) {
                 shown.pixelBuffer = better
                 statistics.withLock { $0.enhanced += 1 }
             }

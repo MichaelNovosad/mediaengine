@@ -166,6 +166,9 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-22 **`SoundPrinter.listen`**: a host hears every piece of sound the printer is given (mono 16 kHz, with its time), on the thread
+  that gives it, to analyse the same sound itself without decoding the film again (the app runs Apple's music and speech classifier on it,
+  for a first episode's credits). **Evidence:** `SoundPrintTests` 8 (new: `listener`); exported (`extended-plus`).
 - 2026-12-22 **A sound fingerprint of what playback reads** (the app's Jira EGA-197: Skip Opening and Play Next found from the episodes'
   sound; the app's owner: "read in background asynchronously so that the user don't even feel this loading", "no ahead of network calls").
   Public: `SoundPrint` (32 bits every eighth of a second from the energy changes of 33 bands between 300 and 2,000 Hz, the published method of

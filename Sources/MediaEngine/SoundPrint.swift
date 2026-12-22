@@ -247,6 +247,7 @@ public final class SoundPrinter: Sendable {
     /// The film's length, when known: without it only the head is listened to.
     public let duration: TimeInterval?
     private let state = Mutex(State())
+    private let listeners = Mutex<[@Sendable ([Float], TimeInterval) -> Void]>([])
 
     /// A printer for a film of `duration` seconds that listens to its first `head` and last `tail` seconds.
     public init(duration: TimeInterval?, head: TimeInterval = 480, tail: TimeInterval = 300) {
@@ -276,6 +277,12 @@ public final class SoundPrinter: Sendable {
     /// Goes up with every frame added.
     public var revision: Int { state.withLock { $0.revision } }
 
+    /// Hears every piece of sound the printer is given (mono, at ``sampleRate``, with the time it starts at), on the thread that gives it:
+    /// for the host's own analysis of the same sound (a classifier of music and speech, say) without decoding the film again.
+    public func listen(_ listener: @escaping @Sendable (_ samples: [Float], _ start: TimeInterval) -> Void) {
+        listeners.withLock { $0.append(listener) }
+    }
+
     /// Mono 16-bit samples at ``sampleRate`` that start `start` seconds into the film.
     public func add(_ samples: [Int16], at start: TimeInterval) {
         add(samples.map { Float($0) / 32768 }, at: start)
@@ -295,6 +302,7 @@ public final class SoundPrinter: Sendable {
             }
             if state.runs.count > Self.maximumRuns { state.runs.removeFirst(state.runs.count - Self.maximumRuns) }
         }
+        for listener in listeners.withLock({ $0 }) { listener(samples, start) }
     }
 
     private static func join(_ piece: SampleRun, into runs: inout [SampleRun]) {

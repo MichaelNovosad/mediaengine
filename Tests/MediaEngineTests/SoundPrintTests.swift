@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import MediaEngine
 
@@ -136,6 +137,16 @@ struct SoundPrintTests {
         let found = try #require(match)
         #expect(found.errorRate < 0.15, "\(found)")
         #expect(abs(found.a.lowerBound - found.b.lowerBound) < 0.2, "\(found)")
+    }
+
+    @Test("a listener hears every piece the printer is given, with its time")
+    func listener() {
+        let printer = SoundPrinter(duration: 60)
+        let heard = Mutex<[(Int, TimeInterval)]>([])
+        printer.listen { samples, start in heard.withLock { $0.append((samples.count, start)) } }
+        printer.add([Float](repeating: 0.1, count: 16_000), at: 2)
+        printer.add([Int16](repeating: 100, count: 8_000), at: 3)
+        #expect(heard.withLock { $0.map(\.0) } == [16_000, 8_000] && heard.withLock { $0.map(\.1) } == [2, 3])
     }
 
     @Test("a session without a printer reads and decodes nothing for one")

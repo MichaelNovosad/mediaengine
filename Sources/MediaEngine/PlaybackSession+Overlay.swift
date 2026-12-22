@@ -105,6 +105,15 @@ extension PlaybackSession {
         }
     }
 
+    /// A renderer for lines that are still being made (speech recognised while the film plays): empty at first, it draws what
+    /// ``SubtitleRenderer/add(_:)`` gives it, in the plain style of the text tracks. `nil` when libass does not start.
+    public func makeLiveSubtitleRenderer() -> SubtitleRenderer? {
+        let videoSize = info.videoTracks.first?.video.map { CGSize(width: $0.width, height: $0.height) }
+        guard let backend = ASSBackend(header: Data(CueScript.header.utf8), fonts: [], videoSize: videoSize) else { return nil }
+        return SubtitleRenderer(backend: backend, loader: nil, cancellation: cancellation,
+                                offset: { [weak self] in self?.state.withLock { $0.remux?.mediaShift } ?? 0 })
+    }
+
     /// The backend that draws one of the file's own subtitle streams, set up from its codec parameters.
     private static func makeOverlayBackend(parameters: UnsafeMutablePointer<AVCodecParameters>, isBitmap: Bool, codecName: String,
                                            fonts: [(name: String, data: Data)], videoSize: CGSize?) throws -> any OverlayBackend {

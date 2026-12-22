@@ -166,6 +166,9 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-22 **A subtitle renderer that lines are added to while it draws** (the app's Jira EGA-167): `PlaybackSession.makeLiveSubtitleRenderer()`
+  and `SubtitleRenderer.add(_:)`, for lines recognised from speech while the film plays; the plain style of the text tracks, lines in any
+  order. Exported (extended-plus). **Checked:** `LiveSubtitleTests` 2 and the renderer's own suites, 22 tests in 7 suites (core).
 - 2026-12-22 **The engine's own player rests its extras on a hot or power-saving device** (the app's Jira EGA-162): `WorkBudget` from
   `ProcessInfo.thermalState` and Low Power Mode, looked at every two seconds (`WorkBudgetGauge`). Serious heat or Low Power Mode: Enhanced
   Quality rests; critical heat: deinterlacing too (moving edges then show combing, so it goes last; a player that is late already skips

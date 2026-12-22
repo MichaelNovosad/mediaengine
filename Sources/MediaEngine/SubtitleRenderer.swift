@@ -71,6 +71,8 @@ public final class SubtitleRenderer: @unchecked Sendable {
         var reading = false
         /// No frame was handed out yet: the first one counts as changed whatever it holds.
         var firstFrame = true
+        /// How many lines ``add(_:)`` gave so far (each needs a number of its own).
+        var addedLines = 0
         var closed: Bool { backend == nil }
     }
 
@@ -315,6 +317,19 @@ public final class SubtitleRenderer: @unchecked Sendable {
 }
 
 extension SubtitleRenderer {
+    /// More lines for a renderer made with ``PlaybackSession/makeLiveSubtitleRenderer()``, in the file's own times and in any order; the
+    /// next frame has them.
+    public func add(_ lines: [SubtitleLine]) {
+        state.withLock { state in
+            guard !state.closed else { return }
+            let events = lines.filter { $0.end > $0.start && !$0.text.isEmpty }.map { line in
+                defer { state.addedLines += 1 }
+                return OverlayEvent(data: CueScript.eventData(text: line.text, readOrder: state.addedLines), start: line.start, duration: line.end - line.start)
+            }
+            state.backend?.add(events)
+        }
+    }
+
     /// One plain line, shown at every time, drawn as the engine draws a film's text subtitles (its plain style: Helvetica with a dark
     /// outline, at the bottom in the middle) with the renderer's ``appearance``: a preview of the look a person chooses, without a film.
     /// Pass the frame the picture would have to ``frame(at:size:)``. `nil` when libass does not start.

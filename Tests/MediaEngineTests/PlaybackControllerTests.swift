@@ -160,6 +160,51 @@ struct SoftwareControllerPlaybackTests {
         #expect(player.subtitleFrame(size: CGSize(width: 640, height: 360)) == nil)
     }
 
+    @Test("in Picture in Picture the system draws a text subtitle, before and after it the engine; quick changes end with one of them")
+    func subtitlesInPictureInPicture() async throws {
+        let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
+        let player = try #require(try await session.makeController() as? AVPlayerController)
+        player.isMuted = true
+        player.drawsASSItself = true
+        defer { player.close() }
+        let size = CGSize(width: 640, height: 360)
+        let choice = try #require(player.subtitleChoices.first { !$0.isBitmap })
+        try await player.select(choice)
+        #expect(player.subtitleFrame(size: size) != nil)
+        #expect(await session.selectedChoice(of: .subtitle, on: player.item) == nil)
+
+        player.isInPictureInPicture = true
+        await player.subtitlesHandedOver()
+        #expect(player.subtitleFrame(size: size) == nil)
+        #expect(await session.selectedChoice(of: .subtitle, on: player.item)?.id == choice.id)
+        try await player.select(choice)
+        #expect(player.subtitleFrame(size: size) == nil, "a track chosen meanwhile goes to the system too")
+
+        for on in [false, true, false] { player.isInPictureInPicture = on }
+        await player.subtitlesHandedOver()
+        #expect(player.subtitleFrame(size: size) != nil)
+        #expect(await session.selectedChoice(of: .subtitle, on: player.item) == nil)
+
+        try await player.deselectSubtitles()
+        player.isInPictureInPicture = true
+        await player.subtitlesHandedOver()
+        #expect(player.subtitleFrame(size: size) == nil)
+        #expect(await session.selectedChoice(of: .subtitle, on: player.item) == nil, "switched off stays off")
+    }
+
+    @Test("picture subtitles stay with the engine in Picture in Picture: there is no text to give the system")
+    func pictureSubtitlesInPictureInPicture() async throws {
+        let session = try await PlaybackSession(url: Fixture.url("fixture-bitmap"))
+        let player = try #require(try await session.makeController() as? AVPlayerController)
+        player.isMuted = true
+        player.drawsASSItself = true
+        defer { player.close() }
+        try await player.select(try #require(player.subtitleChoices.first { $0.isBitmap }))
+        player.isInPictureInPicture = true
+        await player.subtitlesHandedOver()
+        #expect(player.subtitleFrame(size: CGSize(width: 640, height: 360)) != nil)
+    }
+
     @Test("the audio tracks of the file can be listed and switched while playing")
     func audioChoices() async throws {
         let session = try await PlaybackSession(url: Fixture.url("fixture-avi-xvid"))

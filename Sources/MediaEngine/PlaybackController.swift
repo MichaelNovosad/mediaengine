@@ -173,10 +173,32 @@ public final class AVPlayerController: PlaybackController {
     /// device"). Picture subtitles stay on this device either way.
     public var subtitlesGoWithAirPlay = true {
         didSet {
-            guard oldValue != subtitlesGoWithAirPlay, servesNetwork, let choice = currentSubtitle else { return }
-            Task { try? await select(choice) }
+            guard oldValue != subtitlesGoWithAirPlay, servesNetwork else { return }
+            handOverSubtitles()
         }
     }
+    /// Set by the host while the film shows in Picture in Picture (the app's Jira EGA-34). That window holds only what the system draws, so
+    /// a text subtitle goes to the system for as long, in its plain style and without ``subtitleDelay``; the engine draws it again after.
+    /// Picture subtitles have no text to give and do not show there.
+    public var isInPictureInPicture = false {
+        didSet { if oldValue != isInPictureInPicture { handOverSubtitles() } }
+    }
+    @ObservationIgnored private var subtitleHandover: Task<Void, Never>?
+
+    /// Chooses the showing track again for whoever draws it now. One after another: a window opened and closed quickly must not leave a
+    /// line drawn twice, or by nobody.
+    private func handOverSubtitles() {
+        let before = subtitleHandover
+        subtitleHandover = Task { @MainActor [weak self] in
+            await before?.value
+            guard let self, let choice = self.currentSubtitle else { return }
+            do { try await self.select(choice) } catch {
+                Self.logger.error("Subtitles: the track could not change hands (\(String(describing: error), privacy: .public))")
+            }
+        }
+    }
+    /// The last hand-over is done (tests).
+    func subtitlesHandedOver() async { await subtitleHandover?.value }
     /// The subtitle track showing, whoever draws it.
     @ObservationIgnored private var currentSubtitle: TrackChoice?
     /// An item is being replaced for AirPlay or after it.
@@ -292,9 +314,11 @@ public final class AVPlayerController: PlaybackController {
         overlay?.close(); overlay = nil; overlayChoice = nil
         let systemIDs = Set(session.subtitleChoices.map(\.id))
         // While AirPlay plays the film elsewhere, a text track goes to the system, which sends it along (lines the engine draws stay on
-        // this screen: Eiga's owner, 2026-12-18, a Jellyfin film without subtitles on the Mac). Picture tracks have no text to send.
+        // this screen: Eiga's owner, 2026-12-18, a Jellyfin film without subtitles on the Mac); in Picture in Picture too. Picture tracks
+        // have no text to send.
         currentSubtitle = choice
-        let systemShows = servesNetwork && subtitlesGoWithAirPlay && systemIDs.contains(choice.id) && !choice.isBitmap
+        let elsewhere = isInPictureInPicture || (servesNetwork && subtitlesGoWithAirPlay)
+        let systemShows = elsewhere && systemIDs.contains(choice.id) && !choice.isBitmap
         let engineDraws = !systemShows && (choice.isBitmap || (drawsASSItself && session.overlayChoices.contains { $0.id == choice.id }))
         if engineDraws {
             try await session.deselectSubtitles(on: item)

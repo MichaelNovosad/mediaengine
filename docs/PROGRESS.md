@@ -166,6 +166,12 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-22 **Text subtitles in Picture in Picture** (the app's Jira EGA-34). That window holds only what the system draws, and the engine draws the
+  app's text subtitles itself. `AVPlayerController.isInPictureInPicture`, set by the host while the window is open, gives the showing text track
+  to the system as its WebVTT rendition, as during AirPlay, and takes it back after; hand-overs run one after another
+  (`handOverSubtitles`), so a window opened and closed quickly ends with one of the two drawing. There: plain style, no `subtitleDelay`, no
+  picture subtitles. Exported (extended-plus). **Checked:** `SoftwareControllerPlaybackTests.subtitlesInPictureInPicture` and
+  `.pictureSubtitlesInPictureInPicture` with two older ones of the suite, 4 tests (extended-plus). **Not checked:** the window itself (device).
 - 2026-12-22 **A subtitle renderer that lines are added to while it draws** (the app's Jira EGA-167): `PlaybackSession.makeLiveSubtitleRenderer()`
   and `SubtitleRenderer.add(_:)`, for lines recognised from speech while the film plays; the plain style of the text tracks, lines in any
   order. Exported (extended-plus). **Checked:** `LiveSubtitleTests` 2 and the renderer's own suites, 22 tests in 7 suites (core).

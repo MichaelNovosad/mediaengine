@@ -10,6 +10,13 @@ enum SpeechAudioExtractor {
     static let outputRate = 16_000.0
     static let systemCodecs: Set<String> = ["aac", "ac3", "eac3"]
 
+    /// A decoder of the track to mono 16 kHz 16-bit samples: AudioToolbox for AAC, AC-3 and E-AC-3, FFmpeg's for the rest.
+    static func makeDecoder(parameters: UnsafePointer<AVCodecParameters>, codecName: String, timeBase: Rational) throws -> any SpeechDecoder {
+        systemCodecs.contains(codecName)
+            ? try SystemDecoder(parameters: parameters, codecName: codecName)
+            : try FFmpegDecoder(parameters: parameters, timeBase: timeBase)
+    }
+
     static func canDecode(_ codecName: String) -> Bool {
         systemCodecs.contains(codecName) || ["flac", "vorbis", "opus", "mp3", "alac"].contains(codecName) || codecName.hasPrefix("pcm_")
             || (codecName == "dts" && MediaEngine.availableProfiles.contains(.dtsCore))     // the DTS core, in the opt-in build
@@ -24,9 +31,7 @@ enum SpeechAudioExtractor {
         let base = reader.timeBase(stream)
         let total = max(Double(reader.format.pointee.duration) / Double(AV_TIME_BASE), 0)
         let sink = try PCMSink(url: url)
-        let decoder: any SpeechDecoder = systemCodecs.contains(codecName)
-            ? try SystemDecoder(parameters: reader.parameters(stream), codecName: codecName)
-            : try FFmpegDecoder(parameters: reader.parameters(stream), timeBase: base)
+        let decoder = try makeDecoder(parameters: reader.parameters(stream), codecName: codecName, timeBase: base)
         var lastReported = -1.0
         while let packet = try reader.next() {
             if cancellation.isCancelled { throw MediaError.cancelled }
@@ -56,9 +61,7 @@ extension SpeechAudioExtractor {
         if warmUp > 0 { try reader.seek(stream: stream, to: base.ticks(seconds: warmUp)) }
         let wanted = Int((duration * outputRate).rounded())
         let sink = MemorySink(limit: wanted + Int(outputRate * 8))      // the warm-up and what a seek lands before it, at most
-        let decoder: any SpeechDecoder = systemCodecs.contains(codecName)
-            ? try SystemDecoder(parameters: reader.parameters(stream), codecName: codecName)
-            : try FFmpegDecoder(parameters: reader.parameters(stream), timeBase: base)
+        let decoder = try makeDecoder(parameters: reader.parameters(stream), codecName: codecName, timeBase: base)
         var first: Double?
         while let packet = try reader.next() {
             if cancellation.isCancelled { throw MediaError.cancelled }
@@ -76,12 +79,12 @@ extension SpeechAudioExtractor {
 }
 
 /// Where decoded mono 16 kHz 16-bit samples go.
-private protocol SampleSink: AnyObject {
+protocol SampleSink: AnyObject {
     func write(_ samples: UnsafeBufferPointer<Int16>) throws
 }
 
 /// Samples kept in memory, at most `limit` of them (a few seconds of a film, for identifying its music).
-private final class MemorySink: SampleSink {
+final class MemorySink: SampleSink {
     private(set) var samples: [Int16] = []
     private let limit: Int
     init(limit: Int) { self.limit = limit; samples.reserveCapacity(min(limit, 1 << 20)) }
@@ -117,13 +120,13 @@ private final class PCMSink: SampleSink {
     func close() { file = nil }
 }
 
-private protocol SpeechDecoder {
+protocol SpeechDecoder {
     func decode(_ packet: MediaPacket, into sink: any SampleSink) throws
     func finish(into sink: any SampleSink) throws
 }
 
 /// FFmpeg decoder, with its resampler turning whatever it produces into mono 16 kHz 16-bit.
-private final class FFmpegDecoder: SpeechDecoder {
+final class FFmpegDecoder: SpeechDecoder {
     private let context: UnsafeMutablePointer<AVCodecContext>
     private let frame: UnsafeMutablePointer<AVFrame>
     private let input: UnsafeMutablePointer<AVPacket>
@@ -211,7 +214,7 @@ private final class FFmpegDecoder: SpeechDecoder {
 /// AAC, AC-3 and E-AC-3 through AudioToolbox: packets to float sound, every channel mixed to mono and brought to 16 kHz. Sound of more
 /// than two channels needs a channel layout on its compressed format (AVFoundation refuses one without), and every channel is mixed in:
 /// a film's dialogue is in the centre channel, which a plain conversion to stereo left out (owner, 2026-11-20: Make Subtitles with 5.1).
-private final class SystemDecoder: SpeechDecoder {
+final class SystemDecoder: SpeechDecoder {
     private let converter: AVAudioConverter
     private let compressed: AVAudioFormat
     private let decoded: AVAudioFormat

@@ -38,6 +38,8 @@ public final class PlaybackSession: @unchecked Sendable {
         var fonts: Task<[(name: String, data: Data)], Never>?
         /// Changes the sound before it is served (``soundProcessor``).
         var soundProcessor: (any SoundProcessor)?
+        /// Hears the sound of the pieces playback reads (``soundPrinter``).
+        var soundPrinter: SoundPrinter?
         /// Which copies through the processor play (``processesSound``): `nil` while the sound plays as the file has it.
         var soundCopySlot: Int?
         /// Makes the stills of ``previewPicture(at:)``: made at the first call.
@@ -54,6 +56,16 @@ public final class PlaybackSession: @unchecked Sendable {
     public var soundProcessor: (any SoundProcessor)? {
         get { state.withLock { $0.soundProcessor } }
         set { state.withLock { $0.soundProcessor = newValue } }
+    }
+
+    /// Hears the sound playback reads, for a fingerprint of the film's opening and ending (``SoundPrinter``): the pieces of the film the
+    /// engine builds for the player give their sound (the default track, if the engine's speech decoders take it) to the printer, decoded on
+    /// a queue of their own at utility priority. Nothing more is read from the source, and playback never waits for it. Set it before the
+    /// first player item or controller is made. Files the system plays itself are not remuxed, so their sound does not come this way: the
+    /// host feeds the printer itself (from an audio tap) if it wants them. `nil`, the default, prints nothing.
+    public var soundPrinter: SoundPrinter? {
+        get { state.withLock { $0.soundPrinter } }
+        set { state.withLock { $0.soundPrinter = newValue } }
     }
 
     /// Whether the sound plays through ``soundProcessor``. Set before the first player item: the item starts with it (the default
@@ -422,8 +434,8 @@ public final class PlaybackSession: @unchecked Sendable {
         let byteSource = source.byteSource
         let info = info
         let cancellation = cancellation
-        let (external, externalAudio, linked, preparation, processor) = state.withLock {
-            ($0.externalSubtitles, $0.externalAudio, $0.linkedSources, $0.preparation, $0.soundProcessor)
+        let (external, externalAudio, linked, preparation, processor, printer) = state.withLock {
+            ($0.externalSubtitles, $0.externalAudio, $0.linkedSources, $0.preparation, $0.soundProcessor, $0.soundPrinter)
         }
         let (remux, bad): (RemuxSession, Set<String>) = try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -431,13 +443,14 @@ public final class PlaybackSession: @unchecked Sendable {
                     guard let ordered = info.orderedChapters else {
                         return (try RemuxSession(source: byteSource, info: info, cancellation: cancellation,
                                                  externalSubtitles: external, externalAudio: externalAudio, soundProcessor: processor,
-                                                 progress: preparation), [])
+                                                 soundPrinter: printer, progress: preparation), [])
                     }
                     let built = try Self.makeTimeline(main: byteSource, info: info, ordered: ordered, linked: linked, cancellation: cancellation)
                     var playInfo = info
                     playInfo.duration = built.list.duration
                     return (try RemuxSession(source: byteSource, info: playInfo, cancellation: cancellation, externalSubtitles: external,
-                                             externalAudio: externalAudio, packetSource: built.reader, soundProcessor: processor),
+                                             externalAudio: externalAudio, packetSource: built.reader, soundProcessor: processor,
+                                             soundPrinter: printer),
                             built.incompatible)
                 })
             }

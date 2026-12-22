@@ -166,6 +166,27 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-22 **A sound fingerprint of what playback reads** (the app's Jira EGA-197: Skip Opening and Play Next found from the episodes'
+  sound; the app's owner: "read in background asynchronously so that the user don't even feel this loading", "no ahead of network calls").
+  Public: `SoundPrint` (32 bits every eighth of a second from the energy changes of 33 bands between 300 and 2,000 Hz, the published method of
+  Haitsma and Kalker; kept in runs, Codable as bytes, about 4 KB a minute), `SoundPrinter` (mono 16 kHz sound in pieces and in any order to
+  frames; listens to the first `head` and last `tail` seconds only; Accelerate's FFT, set up once a printer), `SoundPrint.longestShared` (the
+  longest stretch two films share at any offset: under 30 % of bits differing over 2 s, gaps under 4 s joined, at least 15 s; a run's edges
+  trimmed to frames differing in under 10 bits: without it the stretch came out about a second wide at each end, as in the app's S0),
+  `SoundMatch`, and `PlaybackSession.soundPrinter`. With a printer, `RemuxSession.buildWindow` gives the packets of one sound track (the
+  default one the speech decoders take) of every piece it builds to `SoundPrintFeed`, which decodes them on its own utility queue (one decoder
+  for pieces in a row, a new one after a jump; at most 8 pieces waiting, more are left out) and prints them: nothing else is read and the build
+  queue only hands over the packets. The speech extractor's decoders are shared (`SpeechAudioExtractor.makeDecoder`). Files the system
+  plays itself are not remuxed: the host feeds the printer from an audio tap. **Evidence:** `SoundPrintTests` 7 (two made-up episodes sharing a
+  40 s song at 20 s and 75 s found to within half a second, sound heard in shuffled pieces; nothing shared, nothing found; pieces in any order
+  give the frames of a whole decode; coding; head and tail; the remuxer's pieces of `fixture-speech` (FLAC) and `fixture-basic` (AAC) give a
+  fingerprint matching a whole decode of the track, under 15 % of bits apart; no feed without a printer), `SpeechAudioTests` (12 with the
+  above), `RemuxTests` and the other remux suites (23); `check-public-api.sh` ok; exported (`extended-plus`). **From the share** (temporary
+  program, muted, debug build, background priority, removed): *Mononoke* 01 to 03 printed through the remuxer's own pieces (86 to 93 pieces of
+  the head and tail each in 91 to 95 s, two unbroken runs per episode); the openings found against the chapters: 01 1:33.9–2:53.1 for
+  1:33.0–2:53.0, 02 0:49.9–2:09.1 for 0:49.0–2:09.0, 03 3:20.9–4:40.0 for 3:20.0–4:40.0 (ends within 0.1 s, starts up to 0.9 s late); the
+  endings' starts 0.4 to 2.0 s after the chapter. One comparison in a debug build: 1.8 to 2.2 s for two heads of 8 minutes, 0.8 to 1.0 s
+  for two tails. **Not checked:** a film through the app (the app's side is in its PROGRESS), the cost on an iPhone, a release build.
 - 2026-12-22 **Dolby Vision profile 10 (AV1) planned honestly** (the app's Jira EGA-157). Apple has no Dolby Vision decoder for AV1, so only the
   base layer can play: 10.0 has none and is now refused on every device (`unsupportedProfile`); 10.1, 10.2 and 10.4 play their HDR10, SDR or
   HLG base layer, and the plan's `notes` say so. The planner tests' "everything" device lacked `hevcSoftware` and `audioFallback`, which made

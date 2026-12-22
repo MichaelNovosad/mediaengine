@@ -198,6 +198,8 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
     /// overlay renderers need not read the file again (`nil` for a play list of several files: those read their parts
     /// themselves).
     let overlayFeed: OverlayFeed?
+    /// The sound of the pieces built, for the session's ``SoundPrinter`` (`nil` without one).
+    let soundPrintFeed: SoundPrintFeed?
     /// Seconds added to every source time so that nothing starts negative (same for all tracks).
     private(set) var mediaShift = 0.0
     /// Reordering depth of the video, to restore decode timestamps that Matroska does not store.
@@ -225,7 +227,7 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
     /// Blocking: reads the start of the file, builds the segment plan and the initialization segments.
     init(source: any ByteSource, info: MediaInfo, cancellation: CancellationFlag, cacheBudget: Int = 48 * 1024 * 1024,
          maxSegmentBytes: Int64 = SegmentPlan.defaultMaxSegmentBytes, externalSubtitles: [SubtitleTrack] = [], externalAudio audioFiles: [AudioTrack] = [], packetSource: (any PacketSource)? = nil,
-         soundProcessor: (any SoundProcessor)? = nil, progress: (@Sendable (Double) -> Void)? = nil) throws {
+         soundProcessor: (any SoundProcessor)? = nil, soundPrinter: SoundPrinter? = nil, progress: (@Sendable (Double) -> Void)? = nil) throws {
         self.info = info
         self.cancellation = cancellation
         self.cacheBudget = cacheBudget
@@ -391,6 +393,12 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
                                       windows: plan.segments.map { $0.start..<max($0.start, $0.end) }, parameters: parameters)
         } else {
             overlayFeed = nil
+        }
+        let soundTracks = audioIndices
+        if let soundPrinter {
+            soundPrintFeed = SoundPrintFeed(printer: soundPrinter, reader: packetReader, tracks: info.tracks, audioIndices: soundTracks)
+        } else {
+            soundPrintFeed = nil
         }
 
         for stream in wanted {
@@ -1138,6 +1146,9 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
 
         subtitleWindows.insert(number)
         overlayFeed?.record(window: number, events: overlayEvents)
+        if let soundPrintFeed, let sound = packets[soundPrintFeed.stream] {
+            soundPrintFeed.take(sound, window: segment.start..<max(segment.start, segment.end))
+        }
         for (stream, output) in mainOutputs {
             let list = packets[stream] ?? []
             let key = CacheKey(stream: stream, segment: number)

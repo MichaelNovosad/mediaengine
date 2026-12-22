@@ -166,6 +166,11 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-22 **Dolby Vision profile 10 (AV1) planned honestly** (the app's Jira EGA-157). Apple has no Dolby Vision decoder for AV1, so only the
+  base layer can play: 10.0 has none and is now refused on every device (`unsupportedProfile`); 10.1, 10.2 and 10.4 play their HDR10, SDR or
+  HLG base layer, and the plan's `notes` say so. The planner tests' "everything" device lacked `hevcSoftware` and `audioFallback`, which made
+  two tests fail in every variant; it has them now. **Checked:** `PlaybackPlannerTests`, 22 tests. **Not checked:** a real profile 10 file
+  (none here).
 - 2026-12-18 **Two console complaints fixed at their cause** (the app's owner's console; the app's Jira EGA-175, EGA-176). (1) AudioToolbox's
   "… bytes of input provided, but packet descriptions (0) only account for 0 bytes", once per converted piece of AAC that goes through the
   sound processor: found by counting the message per test in the system log (`systemPiecesJoin` 3 for its 3 pieces); it came from the

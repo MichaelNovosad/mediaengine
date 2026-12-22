@@ -166,6 +166,8 @@ enum PlaybackPlanner {
                                 blockingReason: reason, notes: notes)
         }
 
+        if let note = primaryVideo.flatMap(baseLayerNote) { notes.append(note) }
+
         let audioPlans = plans.filter { $0.kind == .audio }
         if !audioPlans.isEmpty, !audioPlans.contains(where: { !isUnavailable($0.treatment) }) {
             notes.append("None of the audio tracks can be played, so the video would be silent.")
@@ -185,6 +187,18 @@ enum PlaybackPlanner {
     }
 
     // MARK: Decisions
+
+    /// What a Dolby Vision AV1 video loses: Apple has no Dolby Vision decoder for AV1, so its base layer plays (EGA-157).
+    private static func baseLayerNote(_ video: Track) -> String? {
+        guard video.codec.name == "av1", case .dolbyVision(10, _, let compatibility)? = video.video?.hdr else { return nil }
+        let base = switch compatibility {
+        case 1: "HDR10"
+        case 2: "SDR"
+        case 4: "HLG"
+        default: "base layer"
+        }
+        return "Dolby Vision profile 10 video plays as its \(base) base layer: this device has no Dolby Vision decoder for AV1."
+    }
 
     /// AVI, Flash video, RealMedia and ASF, and Ogg with a video track (OGM, Ogg Theora), need the extended module.
     private static func legacyContainerProfile(_ container: Container, _ tracks: [Track]) -> CodecProfile {
@@ -256,6 +270,12 @@ enum PlaybackPlanner {
             if profile == 4 { return Decision(treatment: .software(.hevcSoftware), needs: .hevcSoftware) }
             return unavailable(.unsupportedProfile, "HEVC \(track.codec.profile ?? "\(profile)") video is not supported.")
         case "av1":
+            // Dolby Vision profile 10 is AV1 (Jira EGA-157). Apple decodes no Dolby Vision for AV1 (`CMFormatDescription.h` names only
+            // `dvh1`), so only the base layer plays: HDR10 (10.1), SDR (10.2) or HLG (10.4), noted in the plan. 10.0 has none: its
+            // colours would come out wrong on every device.
+            if case .dolbyVision(10, _, let compatibility)? = track.video?.hdr, (compatibility ?? 0) == 0 {
+                return unavailable(.unsupportedProfile, "Dolby Vision profile 10.0 video has no compatible base layer and is not supported.")
+            }
             return capabilities.hardwareAV1
                 ? Decision(treatment: .passthrough)
                 : Decision(treatment: .software(.extended), needs: .extended)

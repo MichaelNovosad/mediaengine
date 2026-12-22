@@ -8,7 +8,8 @@ struct PlaybackPlannerTests {
     private let coreOnly = DeviceCapabilities(hardwareAV1: true, availableProfiles: .core)
     private let withExtended = DeviceCapabilities(hardwareAV1: false, availableProfiles: [.core, .extended])
     private let everything = DeviceCapabilities(hardwareAV1: false,
-                                                availableProfiles: [.core, .extended, .dtsCore, .h264Software, .vc1Software, .licensedAudio])
+                                                availableProfiles: [.core, .extended, .dtsCore, .h264Software, .hevcSoftware,
+                                                                    .audioFallback, .vc1Software, .licensedAudio])
 
     private func plan(_ tracks: [Track], in container: Container? = nil, _ caps: DeviceCapabilities? = nil) -> PlaybackPlan {
         PlaybackPlanner.plan(container: container ?? matroska, tracks: tracks, capabilities: caps ?? coreOnly)
@@ -95,6 +96,27 @@ struct PlaybackPlannerTests {
         #expect(plan([dolby(5, compatibility: 0)], noDolby).blockingReason?.code == .unsupportedProfile)
         #expect(plan([dolby(5, compatibility: 0)], coreOnly).path == .remux)
         #expect(plan([dolby(8, compatibility: 1)], noDolby).path == .remux)
+    }
+
+    @Test("Dolby Vision profile 10 (AV1): 10.0 is refused on every device; 10.1, 10.2 and 10.4 play their base layer and say so (EGA-157)")
+    func dolbyVisionAV1() {
+        func dolby(_ compatibility: Int?) -> Track {
+            var track = video("av1", profile: "Main", id: 0)
+            track.video = VideoDetails(width: 3840, height: 2160, frameRate: 24, bitDepth: 10, chroma: .yuv420, pixelAspectRatio: 1,
+                                       isInterlaced: false, colorPrimaries: "bt2020", colorTransfer: "smpte2084", colorMatrix: "bt2020nc",
+                                       isFullRange: false, hdr: .dolbyVision(profile: 10, level: 6, baseLayerCompatibility: compatibility),
+                                       rotation: 0)
+            return track
+        }
+        for compatibility in [0, nil] as [Int?] {
+            let refused = plan([dolby(compatibility), audio("opus")], everything)
+            #expect(refused.path == .unsupported && refused.blockingReason?.code == .unsupportedProfile)
+        }
+        for (compatibility, base) in [(1, "HDR10"), (2, "SDR"), (4, "HLG")] {
+            let plays = plan([dolby(compatibility), audio("opus")], coreOnly)
+            #expect(plays.path == .remux && plays.notes.contains { $0.contains("\(base) base layer") })
+        }
+        #expect(plan([video("av1"), audio("opus")], coreOnly).notes.isEmpty, "plain AV1 says nothing")
     }
 
     @Test("AV1 plays on hardware where available, otherwise needs the extended module")

@@ -644,3 +644,25 @@ the player after 2.75 s (-12889).
   Lawrence: 10.4 s pieces in about 2.0 s (6 s pieces in 1.0 to 1.7 s), playing on after a sound switch and a jump of 1.7 s, 4 s
   without movement in 40 s, all at the start and the jump; no conversion over 0.3 s. Lost in Translation: 0 s without movement in 40 s,
   one join of the sound after a switch, a jump of 4.0 s. Not measured: Eiga's own SMB client (no system cache), an iPhone.
+
+## 34. Chinese letters as empty boxes: the system's font in Apple's own format (2026-12-23)
+
+Found by a new test (the app's Jira EGA-236, fixed under EGA-250), not by a report: every font was asked to draw every language the app speaks.
+- **What happened.** libass finds a missing letter's font through CoreText (`CTFontCreateForString`), which names PingFang for Chinese, and for
+  most kanji too when the device's languages do not put Japanese first (kana come from Hiragino Sans). The file is
+  `/System/Library/PrivateFrameworks/FontServices.framework/…/PingFangUI.ttc` (macOS 27; the iOS 18.5 and 26.5 simulator runtimes have it at the
+  same kind of place). Its outlines are in `hvgl` alone, no `glyf` and no `CFF`, and FreeType 2.14.3 refuses it: libass logs "Error opening
+  font" and "failed to find any fallback" and draws the empty box of the first font. Every other script tried (Korean, Hindi, Bengali, Tamil,
+  Thai, Arabic, Hebrew, Greek) has a font with ordinary outlines.
+- **The answer without a new library.** CoreText draws the glyphs (`CTFontCreatePathForGlyph`, only quadratic curves, about 0.2 ms each on this
+  Mac). `SystemLetters` collects a track's letters as its lines come, and `OutlineFont` packs the ones that need it into a TrueType font in
+  memory under PingFang's names; libass prefers an added font to the system's of the same name.
+- **Why one font that grows.** libass uses at most ten font files for one style (`ASS_FONT_MAX_FACES`), and gives a font back only with its
+  renderer. So new letters make a new renderer with one larger font, not one more small font.
+- **Measures.** libass takes a letter's size from the OS/2 "win" pair. The font has Hiragino Sans's (1015 and 242 of 1000): with PingFang's own
+  (1060 and 340 of 1028) the kanji would stand smaller than the kana beside them.
+- **Which shapes.** Kana and nothing Hiragino Sans lacks: its Japanese shapes. Otherwise PingFang's, as the system chose.
+- **Seen on the way, libass's own.** After wrapping, libass evens the lines out (`wrap_lines_rebalance`) without looking at the width again, so a
+  line can end up to half a letter in the side margin. Without margins its closing mark is cut; films have margins.
+- **Left.** The regional shapes of Traditional Chinese follow the device's languages, not the track's; bold is FreeType's thickening, not
+  PingFang's own bold.

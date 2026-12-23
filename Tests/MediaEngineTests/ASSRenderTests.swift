@@ -139,7 +139,9 @@ struct ASSRenderTests {
     @Test("a long Japanese line without spaces wraps inside the picture (line breaking by libunibreak)")
     func cjkWraps() throws {
         let text = "日本語の字幕は空白がないので、行を折り返すには行分割の規則が必要です。これは画面の幅をはるかに超える長い文章の例です。"
-        let script = assScript([line("{\\pos(0,0)}\(text)")], font: "PingFang SC", size: 40)
+        // With side margins, as films have them: libass evens the lines out after wrapping without looking at the width again, so a closing
+        // mark may reach half a letter into the margin.
+        let script = assScript(["Dialogue: 0,0:00:00.00,0:00:10.00,Default,,20,20,0,,{\\pos(20,0)}\(text)"], font: "PingFang SC", size: 40)
         let result = try shot(script, at: 2, fonts: [])
         let box = try #require(result.bounds(threshold: 32))
         #expect(box.maxX < 640 - 1, "the text runs off the picture: \(box)")

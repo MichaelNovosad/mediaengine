@@ -32,8 +32,8 @@ private func record(_ level: Int32, _ format: UnsafePointer<CChar>?, _ arguments
 /// libass: one library, one renderer and one track. Not thread-safe; ``SubtitleRenderer`` serialises access.
 ///
 /// Fonts come from the container's attachments (added here) and from the system through the CoreText font provider,
-/// which also finds fallbacks for CJK, Indic and other scripts. Shaping goes through HarfBuzz and bidirectional text
-/// through FriBidi inside libass.
+/// which also finds fallbacks for CJK, Indic and other scripts; letters the system has only in a font libass cannot open
+/// come from ``SystemLetters``. Shaping goes through HarfBuzz and bidirectional text through FriBidi inside libass.
 final class ASSRenderCore {
     /// What one frame of subtitles looks like: a single image over the union of everything libass drew.
     struct Rendered {
@@ -43,7 +43,14 @@ final class ASSRenderCore {
 
     let log = ASSMessageLog()
     private let library: OpaquePointer
-    private let renderer: OpaquePointer
+    /// `nil` only when libass could not start again (`updateLetters`): nothing is drawn then.
+    private var renderer: OpaquePointer?
+    private let fonts: [(name: String, data: Data)]
+    private let storageSize: CGSize?
+    private var letters = SystemLetters()
+    /// The renderer has a font of `letters`.
+    private var hasLetters = false
+    private var appearance = SubtitleAppearance.standard
     private var track: UnsafeMutablePointer<ASS_Track>?
     private var frameSize = (width: 0, height: 0)
     private var cache: (time: Int64, rendered: Rendered?)?
@@ -51,30 +58,58 @@ final class ASSRenderCore {
     init?(fonts: [(name: String, data: Data)], storageSize: CGSize?, verbose: Bool = false) {
         guard let library = ass_library_init() else { return nil }
         self.library = library
+        self.fonts = fonts
+        self.storageSize = storageSize
         ass_set_message_cb(library, { level, format, arguments, data in record(level, format, arguments, data) },
                            Unmanaged.passUnretained(log).toOpaque())
-        for font in fonts {
-            font.data.withUnsafeBytes { raw in
-                guard let base = raw.baseAddress?.assumingMemoryBound(to: CChar.self), raw.count > 0 else { return }
-                ass_add_font(library, font.name, base, Int32(raw.count))
-            }
-        }
-        guard let renderer = ass_renderer_init(library) else {
+        for font in fonts { Self.add(font, to: library) }
+        guard let renderer = Self.renderer(library, storageSize: storageSize) else {
             ass_library_done(library)
             return nil
         }
         self.renderer = renderer
+    }
+
+    private static func add(_ font: (name: String, data: Data), to library: OpaquePointer) {
+        font.data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress?.assumingMemoryBound(to: CChar.self), raw.count > 0 else { return }
+            ass_add_font(library, font.name, base, Int32(raw.count))
+        }
+    }
+
+    private static func renderer(_ library: OpaquePointer, storageSize: CGSize?) -> OpaquePointer? {
+        guard let renderer = ass_renderer_init(library) else { return nil }
         ass_set_fonts(renderer, nil, "Helvetica", Int32(ASS_FONTPROVIDER_AUTODETECT.rawValue), nil, 1)
         ass_set_hinting(renderer, ASS_HINTING_NONE)
         ass_set_shaper(renderer, ASS_SHAPING_COMPLEX)
         if let storageSize, storageSize.width > 0, storageSize.height > 0 {
             ass_set_storage_size(renderer, Int32(storageSize.width), Int32(storageSize.height))
         }
+        return renderer
+    }
+
+    /// Gives libass the letters that came with the last lines. The first font of them is taken up by the renderer there is. Later there is one
+    /// larger font in place of the old one, because libass uses at most ten fonts for a style; it lets go of a font only with its renderer.
+    private func updateLetters() {
+        guard letters.isChanged, let data = letters.data() else { return }
+        let font = (name: "SystemLetters.ttf", data: data)
+        guard hasLetters else {
+            Self.add(font, to: library)
+            hasLetters = true
+            return
+        }
+        if let renderer { ass_renderer_done(renderer) }
+        ass_clear_fonts(library)
+        for font in fonts { Self.add(font, to: library) }
+        Self.add(font, to: library)
+        renderer = Self.renderer(library, storageSize: storageSize)
+        frameSize = (0, 0)
+        setAppearance(appearance)
     }
 
     deinit {
         if let track { ass_free_track(track) }
-        ass_renderer_done(renderer)
+        if let renderer { ass_renderer_done(renderer) }
         ass_library_done(library)
     }
 
@@ -85,6 +120,7 @@ final class ASSRenderCore {
         header.withUnsafeBytes { raw in
             if let base = raw.baseAddress?.assumingMemoryBound(to: CChar.self) { ass_process_codec_private(track, base, Int32(raw.count)) }
         }
+        letters.add(header)
         // The engine removes repeated blocks itself (see ASSBackend): ReadOrder numbers restart in every file of a play list.
         ass_set_check_readorder(track, 0)
         enableUnicodeLineBreaking(track)
@@ -101,6 +137,7 @@ final class ASSRenderCore {
             return ass_read_memory(library, base, raw.count, nil)
         }
         guard let track else { return false }
+        letters.add(script)
         enableUnicodeLineBreaking(track)
         self.track = track
         cache = nil
@@ -116,6 +153,7 @@ final class ASSRenderCore {
     /// One Matroska block (`ReadOrder,Layer,Style,Name,MarginL,MarginR,MarginV,Effect,Text`).
     func addEvent(_ data: Data, start: Int64, duration: Int64) {
         guard let track else { return }
+        letters.add(data)
         data.withUnsafeBytes { raw in
             if let base = raw.baseAddress?.assumingMemoryBound(to: CChar.self) { ass_process_chunk(track, base, Int32(raw.count), start, duration) }
         }
@@ -128,6 +166,8 @@ final class ASSRenderCore {
 
     /// The viewer's size and look over the file's styling (see ``SubtitleAppearance``). The next frame is drawn again.
     func setAppearance(_ appearance: SubtitleAppearance) {
+        self.appearance = appearance
+        guard let renderer else { return }
         ass_set_font_scale(renderer, appearance.scale)
         let font = isPlain ? appearance.font : .helvetica, bold = isPlain && appearance.bold, outline = isPlain ? appearance.outline : .thin
         var bits: UInt32 = 0
@@ -194,6 +234,8 @@ final class ASSRenderCore {
     /// nothing is shown. `changed` is false when the result is exactly what the previous call at the same size returned.
     func render(atMilliseconds milliseconds: Int64, width: Int, height: Int) -> (rendered: Rendered?, changed: Bool) {
         guard let track, width > 0, height > 0 else { return (nil, false) }
+        updateLetters()
+        guard let renderer else { return (nil, false) }
         var sizeChanged = false
         if frameSize.width != width || frameSize.height != height {
             ass_set_frame_size(renderer, Int32(width), Int32(height))

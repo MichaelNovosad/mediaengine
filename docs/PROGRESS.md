@@ -166,6 +166,15 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-23 **Chinese letters are drawn, not empty boxes** (the app's Jira EGA-250; RESEARCH 34). The system's Chinese font is in a format FreeType
+  does not read, so libass drew boxes for every Chinese character and many kanji, in any font. `SystemLetters` and `OutlineFont` give it the
+  letters a track uses as a font in memory, drawn by CoreText; `ASSRenderCore` hands it over before the next picture. Internal, no public change.
+  **Checked:** `SystemLettersTests` with every
+  suite that draws through libass, 64 tests in 13 suites (Mac), and pictures looked at. **Not checked:** an iPhone or iPad, a film with many thousand
+  different characters.
+- 2026-12-23 **Another reading of a subtitle file, and the look of plain subtitles** (the app's Jira EGA-234, EGA-236). Public:
+  `SubtitleTrack.reading(as:)`, `PlaybackSession.subtitleFile(of:)` and `replaceSubtitleFile(of:with:)`; `SubtitleAppearance.font`, `bold` and
+  `outline`, for text without a style of its own.
 - 2026-12-23 **Audio description, and subtitle files named by their language** (the app's Jira EGA-244, EGA-235). Public: `Track` and
   `TrackChoice.isAudioDescription` (the file's mark for viewers who cannot see; `TrackPreferences` skips such a sound like a commentary; the
   master playlist says `public.accessibility.describes-video`), `SubtitleFileName` (language, flags and the film's part, `stem`). New: a name

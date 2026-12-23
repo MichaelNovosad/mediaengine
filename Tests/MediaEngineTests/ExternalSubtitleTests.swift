@@ -168,6 +168,40 @@ struct SubtitleTrackTests {
         #expect(throws: MediaError.self) { _ = try SubtitleTrack(data: Data([0xFF, 0xFE, 0xFD, 0x41]), name: "x.srt", encoding: .utf8) }
     }
 
+    @Test("a file read with the wrong encoding is read again with the right one; its name, language, flags and delay stay (EGA-234)")
+    func readingAgain() throws {
+        let bytes = try #require(TextEncoding.windows1251.encode(Self.srt))
+        let wrong = try SubtitleTrack(data: bytes, name: "Film.ru.forced.srt", title: "Mine", encoding: .koi8r, delay: 1)
+        #expect(wrong.fileName == "Film.ru.forced.srt" && wrong.byteCount == bytes.count)
+        for right in [try wrong.reading(as: .windows1251), try wrong.reading(as: nil)] {
+            #expect(right.encoding == .windows1251 && right.shiftedCues.map(\.text) == ["Привет, мир.", "Вторая строка."])
+            #expect(right.shiftedCues.map(\.start) == wrong.shiftedCues.map(\.start))
+            #expect(right.title == "Mine" && right.language == wrong.language && right.isForced && right.delay == 1)
+            #expect(right.fileName == wrong.fileName && right.byteCount == wrong.byteCount)
+        }
+        var nameless = wrong
+        nameless.language = nil
+        #expect(try nameless.reading(as: .windows1251).language == nil, "a language taken away does not come back from the name")
+    }
+
+    @Test("a damaged letter does not keep a file from being read in the encoding the person names (EGA-234)")
+    func damaged() throws {
+        let before = try #require(TextEncoding.eucKR.encode("1\n00:00:01,000 --> 00:00:02,000\n안녕"))
+        let after = try #require(TextEncoding.eucKR.encode(" 여러분\n\n2\n00:00:03,000 --> 00:00:04,000\n고맙습니다\n"))
+        let bytes = before + Data([0xFF]) + after
+        #expect(TextEncoding.eucKR.decode(bytes) == nil)
+        let strange = try SubtitleTrack(data: bytes, name: "x.srt", encoding: .iso8859_1)
+        #expect(try strange.reading(as: .eucKR).shiftedCues.map(\.text) == ["안녕\u{FFFD} 여러분", "고맙습니다"])
+        let unicode = Data("1\n00:00:01,000 --> 00:00:02,000\nДа".utf8) + Data([0xFF]) + Data(" нет\n".utf8)
+        #expect(try SubtitleTrack(data: unicode, name: "x.srt", encoding: .iso8859_1).reading(as: .utf8).shiftedCues.map(\.text) == ["Да\u{FFFD} нет"])
+    }
+
+    @Test("an encoding that leaves no subtitles in the text is refused (EGA-234)")
+    func nothingLeft() throws {
+        let track = try SubtitleTrack(data: Data(Self.srt.utf8), name: "x.srt")
+        #expect(throws: MediaError.self) { _ = try track.reading(as: .utf16LittleEndian) }
+    }
+
     @Test("a delay moves every cue; cues that end before the start are dropped")
     func delay() throws {
         let data = Data(Self.srt.utf8)
@@ -246,6 +280,40 @@ struct ExternalSubtitleSessionTests {
         let vtt = String(decoding: try #require(try session.resource(path: "subs-10000-0.vtt")).data, as: UTF8.self)
         #expect(vtt.contains("Привет, внешний мир."))
         #expect(session.scannedSubtitleWindows.isEmpty, "nothing in the file had to be read")
+    }
+
+    @Test("a file read with another encoding takes the old one's place, also once an item exists; the list stays (EGA-234)")
+    func replacing() async throws {
+        let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
+        defer { session.close() }
+        let bytes = try #require(TextEncoding.windows1251.encode(Self.russian))
+        try session.add(SubtitleTrack(data: bytes, name: "Film.ru.srt", encoding: .koi8r))
+        _ = try await session.makePlayerItem()
+        let choices = session.subtitleChoices
+        let choice = try #require(choices.last), own = try #require(choices.first)
+        let file = try #require(session.subtitleFile(of: choice))
+        #expect(file.encoding == .koi8r)
+        #expect(try await session.subtitleLines(of: choice).first?.text != "Привет, внешний мир.")
+
+        try session.replaceSubtitleFile(of: choice, with: file.reading(as: .windows1251))
+        #expect(session.subtitleChoices == choices)
+        #expect(session.subtitleFile(of: choice)?.encoding == .windows1251)
+        #expect(try await session.subtitleLines(of: choice).map(\.text) == ["Привет, внешний мир.", "Вторая строка файла."])
+
+        #expect(!own.isExternal && session.subtitleFile(of: own) == nil, "a track inside the film has no file")
+        #expect(throws: MediaError.self) { try session.replaceSubtitleFile(of: own, with: file) }
+    }
+
+    @Test("the lines served to the player are the new ones after a file was read again (EGA-234)")
+    func replacedCues() async throws {
+        let info = try await Fixture.probe("fixture-hevc")
+        let wrong = try SubtitleTrack(data: try #require(TextEncoding.windows1251.encode(Self.russian)), name: "Film.ru.srt", encoding: .koi8r)
+        let session = try RemuxSession(source: FileByteSource(url: Fixture.url("fixture-hevc")), info: info, cancellation: CancellationFlag(),
+                                       externalSubtitles: [wrong])
+        func served() throws -> String { String(decoding: try #require(try session.resource(path: "subs-10000-0.vtt")).data, as: UTF8.self) }
+        #expect(try !served().contains("Привет, внешний мир."))
+        session.replaceCues(of: 10_000, with: try wrong.reading(as: .windows1251))
+        #expect(try served().contains("Привет, внешний мир."))
     }
 
     @Test("files cannot be added once an item exists")

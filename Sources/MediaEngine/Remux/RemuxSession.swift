@@ -842,6 +842,11 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
         }
     }
 
+    /// An added subtitle file was read anew (another text encoding): its lines from now on. It does not wait for a piece being built.
+    func replaceCues(of id: Int, with file: SubtitleTrack) {
+        queue.async { [weak self] in self?.subtitleCues[id] = Set(file.shiftedCues) }
+    }
+
     /// Converts a subtitle packet seen while a window is read and keeps the cue (overlapping windows see it twice).
     private func record(subtitle packet: MediaPacket) {
         guard let codec = subtitleCodecs[packet.stream] else { return }

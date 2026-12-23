@@ -24,7 +24,12 @@ public struct SubtitleTrack: Sendable, Equatable {
     public let format: String
     /// How many cues the file holds.
     public var cueCount: Int { cues.count }
+    /// The file's name, and its size in bytes.
+    public let fileName: String
+    public var byteCount: Int { bytes.count }
 
+    /// The file as it was read, for ``reading(as:)``.
+    private let bytes: Data
     let cues: [SubtitleCue]
     /// The whole script of an ASS/SSA file (UTF-8), for the overlay renderer (``PlaybackSession/makeSubtitleRenderer(for:)``).
     let assScript: Data?
@@ -51,9 +56,25 @@ public struct SubtitleTrack: Sendable, Equatable {
     /// Parses subtitle data you already have. `name` is the file name, which gives the extension, language and flags.
     public init(data: Data, name: String, language: Locale.Language? = nil, title: String? = nil, encoding: TextEncoding? = nil,
                 delay: TimeInterval = 0, forced: Bool? = nil, hearingImpaired: Bool? = nil) throws {
+        try self.init(data: data, name: name, language: language, title: title, encoding: encoding, delay: delay, forced: forced,
+                      hearingImpaired: hearingImpaired, repairs: false)
+    }
+
+    /// The same file read with another text encoding, for a person who sees strange letters; `nil` detects it, as when the file was added.
+    /// The name, the language, the flags and the delay stay. Bytes that are not valid in the encoding named become "�", so that a file with
+    /// a damaged letter can still be read; it throws when no subtitles are found in the text.
+    public func reading(as encoding: TextEncoding?) throws -> SubtitleTrack {
+        var track = try SubtitleTrack(data: bytes, name: fileName, language: language, title: title, encoding: encoding, delay: delay,
+                                      forced: isForced, hearingImpaired: isHearingImpaired, repairs: encoding != nil)
+        track.language = language
+        return track
+    }
+
+    private init(data: Data, name: String, language: Locale.Language?, title: String?, encoding: TextEncoding?, delay: TimeInterval,
+                 forced: Bool?, hearingImpaired: Bool?, repairs: Bool) throws {
         guard data.count <= Self.sizeLimit else { throw MediaError.unsupported(detail: "the subtitle file is too large") }
         let used = encoding ?? TextEncodingDetector.detect(data)
-        guard let text = used.decode(data) else {
+        guard let text = repairs ? used.decodeRepairing(data) : used.decode(data) else {
             throw MediaError.unreadable(detail: "the subtitle file is not valid \(used.displayName) text")
         }
         let fileExtension = (name as NSString).pathExtension
@@ -68,6 +89,8 @@ public struct SubtitleTrack: Sendable, Equatable {
         self.isHearingImpaired = hearingImpaired ?? hints.isHearingImpaired
         self.title = title ?? Self.defaultTitle(language: self.language, forced: self.isForced, hearingImpaired: self.isHearingImpaired, name: name)
         self.delay = delay
+        self.fileName = name
+        self.bytes = data
         self.encoding = used
         self.format = ["subRip": "SubRip", "webVTT": "WebVTT", "ass": "ASS"][parsed.format.rawValue] ?? parsed.format.rawValue
         self.cues = parsed.cues

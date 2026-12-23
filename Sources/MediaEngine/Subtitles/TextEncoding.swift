@@ -93,6 +93,48 @@ public enum TextEncoding: String, Sendable, Codable, CaseIterable {
         if result.unicodeScalars.first == "\u{FEFF}" { result.unicodeScalars.removeFirst() }
         return result
     }
+
+    /// The text of bytes the person says are in this encoding: what is not valid in it becomes U+FFFD ("�") and the rest is read, so that one
+    /// damaged byte does not keep a whole file from being shown.
+    func decodeRepairing(_ data: Data) -> String {
+        if let text = decode(data) { return text }
+        var text: String
+        switch self {
+        case .utf8:
+            text = String(decoding: data, as: UTF8.self)
+        case .utf16LittleEndian, .utf16BigEndian:
+            let bytes = [UInt8](data)
+            var units: [UInt16] = []
+            for index in stride(from: 0, to: bytes.count - 1, by: 2) {
+                let first = UInt16(bytes[index]), second = UInt16(bytes[index + 1])
+                units.append(self == .utf16LittleEndian ? second << 8 | first : first << 8 | second)
+            }
+            text = String(decoding: units, as: UTF16.self)
+        default:
+            // A line feed is never a part of another character in these encodings, so damage stays within its line.
+            let lines = data.split(separator: 0x0A, omittingEmptySubsequences: false).map { [UInt8]($0) }
+            text = lines.map(repairedLine).joined(separator: "\n")
+        }
+        if text.unicodeScalars.first == "\u{FEFF}" { text.unicodeScalars.removeFirst() }
+        return text
+    }
+
+    /// One line, read character by character (1 to 4 bytes each) when it is damaged.
+    private func repairedLine(_ bytes: [UInt8]) -> String {
+        if bytes.isEmpty { return "" }
+        if let text = decode(Data(bytes)) { return text }
+        var text = "", index = 0
+        while index < bytes.count {
+            var length = 1
+            var character: String?
+            while character == nil, length <= 4, index + length <= bytes.count {
+                if let read = decode(Data(bytes[index..<index + length])), !read.isEmpty { character = read } else { length += 1 }
+            }
+            text += character ?? "\u{FFFD}"
+            index += character == nil ? 1 : length
+        }
+        return text
+    }
 }
 
 /// Finds out how a text file is encoded. Subtitle files from the internet come in whatever the author's computer used,

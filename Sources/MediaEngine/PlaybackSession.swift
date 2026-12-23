@@ -374,6 +374,29 @@ public final class PlaybackSession: @unchecked Sendable {
         }
     }
 
+    /// The file behind one of ``subtitleChoices`` that was added with ``add(_:)-(SubtitleTrack)``; `nil` for a track inside the film.
+    public func subtitleFile(of choice: TrackChoice) -> SubtitleTrack? {
+        guard choice.kind == .subtitle, choice.isExternal else { return nil }
+        let files = externalSubtitles, index = choice.id - ServedTracks.externalSubtitleBase
+        return files.indices.contains(index) ? files[index] : nil
+    }
+
+    /// Puts another reading of an added file in its place (``SubtitleTrack/reading(as:)``), also while the film plays: the list of tracks
+    /// stays as it is. Renderers made before keep the old lines: make a new one, or select the track again, to see the new ones. The
+    /// lines the system draws itself (AirPlay, Picture in Picture) are new from the next piece the player asks for.
+    public func replaceSubtitleFile(of choice: TrackChoice, with subtitles: SubtitleTrack) throws {
+        let index = choice.id - ServedTracks.externalSubtitleBase
+        let remux = try state.withLock { state -> RemuxSession? in
+            if state.isClosed { throw MediaError.cancelled }
+            guard choice.kind == .subtitle, choice.isExternal, state.externalSubtitles.indices.contains(index) else {
+                throw MediaError.unsupported(detail: "this subtitle file is not part of the film")
+            }
+            state.externalSubtitles[index] = subtitles
+            return state.remux
+        }
+        remux?.replaceCues(of: choice.id, with: subtitles)
+    }
+
     /// Adds an audio file that can be played instead of the video's own sound. It appears among ``audioChoices`` (with
     /// ``TrackChoice/isExternal`` set) and in the player's audio menu. The same rule as for subtitle files applies:
     /// add it before the first ``makePlayerItem()``.
@@ -464,6 +487,10 @@ public final class PlaybackSession: @unchecked Sendable {
             return (remux, false)
         }
         if outcome.lost { remux.close() }
+        // A file read anew while the film was being set up.
+        for (index, file) in externalSubtitles.enumerated() where external.indices.contains(index) && external[index] != file {
+            outcome.0.replaceCues(of: ServedTracks.externalSubtitleBase + index, with: file)
+        }
         return outcome.0
     }
 

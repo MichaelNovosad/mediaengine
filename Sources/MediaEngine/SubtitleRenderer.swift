@@ -330,6 +330,20 @@ extension SubtitleRenderer {
         }
     }
 
+    /// Lines that fill in word by word as they are spoken, for a renderer made with ``PlaybackSession/makeLiveSubtitleRenderer()``. A word
+    /// shows from its own start to the end of its line, and has its place in the line from the beginning, so the words before it stay still.
+    public func add(_ lines: [SpokenLine]) {
+        state.withLock { state in
+            guard !state.closed else { return }
+            let events = lines.flatMap(CueScript.steps).map { step in
+                defer { state.addedLines += 1 }
+                return OverlayEvent(data: CueScript.eventData(shown: step.shown, hidden: step.hidden, readOrder: state.addedLines),
+                                    start: step.start, duration: step.end - step.start)
+            }
+            state.backend?.add(events)
+        }
+    }
+
     /// One plain line, shown at every time, drawn as the engine draws a film's text subtitles (its plain style: Helvetica with a dark
     /// outline, at the bottom in the middle) with the renderer's ``appearance``: a preview of the look a person chooses, without a film.
     /// Pass the frame the picture would have to ``frame(at:size:)``. `nil` when libass does not start.

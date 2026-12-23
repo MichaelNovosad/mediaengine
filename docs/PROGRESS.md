@@ -166,6 +166,11 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-23 **A spoken line that fills in word by word** (the app's Jira EGA-36): `SpokenLine` (words with their starts, the line's end) and
+  `SubtitleRenderer.add(_: [SpokenLine])`. Each step is an event of its own with the whole line laid out and the words to come wholly
+  clear, so the words shown stay where they are; whole milliseconds, no gap between steps; the last tag gives the colours back, as libass
+  paints a background box with the colour at the line's end. Exported (extended-plus). **Checked:** `LiveSubtitleTests` 4 (new: `wordByWord`
+  measured in pixels, also with a background; `steps`), with the look and cue script suites 14 tests (extended-plus).
 - 2026-12-22 **Text subtitles in Picture in Picture** (the app's Jira EGA-34). That window holds only what the system draws, and the engine draws the
   app's text subtitles itself. `AVPlayerController.isInPictureInPicture`, set by the host while the window is open, gives the showing text track
   to the system as its WebVTT rendition, as during AirPlay, and takes it back after; hand-overs run one after another

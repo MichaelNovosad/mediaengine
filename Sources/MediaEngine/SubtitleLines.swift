@@ -20,6 +20,32 @@ public struct SubtitleLine: Sendable, Equatable {
     }
 }
 
+/// A line of speech whose words show one after another, each when it is spoken (``SubtitleRenderer/add(_:)``).
+public struct SpokenLine: Sendable, Equatable {
+    public struct Word: Sendable, Equatable {
+        /// When the word is spoken, in seconds.
+        public let start: TimeInterval
+        /// The word with the space before or after it: the line is its words put together as they are, so languages written without spaces
+        /// come out right.
+        public let text: String
+
+        public init(start: TimeInterval, text: String) {
+            self.start = start
+            self.text = text
+        }
+    }
+
+    /// The words in the order they are spoken.
+    public let words: [Word]
+    /// When the whole line goes, in seconds.
+    public let end: TimeInterval
+
+    public init(words: [Word], end: TimeInterval) {
+        self.words = words
+        self.end = end
+    }
+}
+
 extension PlaybackSession {
     /// Whether a subtitle track's lines can be read as text: every text track and every subtitle file that was added. Not picture tracks
     /// (PGS, VobSub, DVB), and not a file whose chapters are a play list.

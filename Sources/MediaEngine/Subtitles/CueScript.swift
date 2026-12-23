@@ -37,6 +37,30 @@ enum CueScript {
         Data("\(readOrder),0,Default,,0,0,0,,\(assText(fromCue: text))".utf8)
     }
 
+    /// The same for a line of which only the first part shows yet: the rest is laid out, wholly clear. The last tag gives the colours back:
+    /// libass paints a background box with the colour that holds at the end of the line.
+    static func eventData(shown: String, hidden: String, readOrder: Int) -> Data {
+        guard !hidden.isEmpty else { return eventData(text: shown, readOrder: readOrder) }
+        return Data("\(readOrder),0,Default,,0,0,0,,\(assText(fromCue: shown)){\\alpha&HFF&}\(assText(fromCue: hidden)){\\alpha}".utf8)
+    }
+
+    /// A spoken line as the stretches between its words' starts. Whole milliseconds, as libass takes them, so that one stretch ends exactly
+    /// where the next begins (a gap would blink, two at once would stand above each other).
+    static func steps(of line: SpokenLine) -> [(start: Double, end: Double, shown: String, hidden: String)] {
+        let words = line.words.map(\.text), end = (line.end * 1000).rounded()
+        var last = -Double.infinity
+        let starts = line.words.map { word in
+            last = max(last, (word.start * 1000).rounded())             // a word is never before the one it follows
+            return last
+        }
+        return words.indices.compactMap { index in
+            let until = min(index + 1 < starts.count ? starts[index + 1] : end, end)
+            let shown = words[...index].joined()
+            guard until > starts[index], !shown.allSatisfy(\.isWhitespace) else { return nil }
+            return (starts[index] / 1000, until / 1000, shown, words[(index + 1)...].joined())
+        }
+    }
+
     /// WebVTT-style cue text (`<i>`, `<b>`, `<u>`, escaped entities, newlines) as ASS text.
     static func assText(fromCue text: String) -> String {
         // Entities first, then the characters that mean something in ASS (a brace starts an override block), then the tags.

@@ -166,6 +166,11 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-23 **Audio description, and subtitle files named by their language** (the app's Jira EGA-244, EGA-235). Public: `Track` and
+  `TrackChoice.isAudioDescription` (the file's mark for viewers who cannot see; `TrackPreferences` skips such a sound like a commentary; the
+  master playlist says `public.accessibility.describes-video`), `SubtitleFileName` (language, flags and the film's part, `stem`). New: a name
+  that is only a language is read ("2_English.srt", "SDH.eng.HI.srt", "Brazilian Portuguese.srt"). New fixture `fixture-described.mkv` (the
+  described track first and default). **Checked:** 69 tests in 14 suites (track choices, subtitle names, playlists, ground truth, probing, external sound and subtitles).
 - 2026-12-23 **The picture on the screen, from the engine's own player** (the app's Jira EGA-226). Public: `SoftwareController.displayedPicture()`,
   at full size in the stream's own pixels, playing and paused. The pipeline remembers the pictures it handed to the layer that are shown
   or still to come (the layer holds the same ones); the last one whose time has come is the shown one. Apple's own call

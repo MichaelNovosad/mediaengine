@@ -29,6 +29,9 @@ public struct TrackChoice: Sendable, Equatable, Hashable, Identifiable, Codable 
     /// A picture track (PGS, VobSub, DVB). The system player cannot show it: draw it with
     /// ``PlaybackSession/makeSubtitleRenderer(for:)``.
     public var isBitmap = false
+    /// `true` for a sound track that also describes the pictures (audio description), see ``Track/isAudioDescription``. Like a
+    /// commentary it is never picked by ``TrackPreferences`` while the film has another sound.
+    public var isAudioDescription: Bool?
 }
 
 /// What a viewer wants to hear and read, for example per series: "Japanese audio, English subtitles".
@@ -68,7 +71,7 @@ public struct TrackPreferences: Sendable, Equatable, Codable {
     private func matches(_ choice: TrackChoice, _ code: String) -> Bool { choice.language?.languageCode?.identifier == code }
 
     private func pickAudio(_ choices: [TrackChoice]) -> TrackChoice? {
-        let programme = choices.filter { !$0.isCommentary }
+        let programme = choices.filter { !$0.isCommentary && $0.isAudioDescription != true }
         for code in audioLanguages.compactMap(languageCode) {
             if let match = programme.first(where: { matches($0, code) }) { return match }
         }
@@ -178,7 +181,8 @@ struct ServedTracks {
                 TrackChoice(id: track.id, kind: kind, title: titles[track.id] ?? "", language: track.language,
                             codec: track.codec.displayName, isDefault: track.isDefault, isForced: track.isForced,
                             isHearingImpaired: track.isHearingImpaired, isCommentary: track.isCommentary,
-                            isExternal: externalSubtitleIDs.contains(track.id) || externalAudioIDs.contains(track.id))
+                            isExternal: externalSubtitleIDs.contains(track.id) || externalAudioIDs.contains(track.id),
+                            isAudioDescription: track.isAudioDescription)
             }
         }
         return (make(audio, kind: .audio, titles: audioTitles()), make(subtitles, kind: .subtitle, titles: subtitleTitles()))

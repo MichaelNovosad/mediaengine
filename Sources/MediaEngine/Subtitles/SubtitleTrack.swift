@@ -118,10 +118,16 @@ public struct SubtitleTrack: Sendable, Equatable {
 /// What a subtitle file's name says: `Movie.Name.en.forced.srt` is English and forced. Flags are read from the end of the
 /// name, and the first thing before them is the language: a two-letter code, a common three-letter code, a full English
 /// name or a tag like `pt-BR`. Nothing else in the name is taken for a language, so "The.Movie.srt" has none.
-struct SubtitleFileName {
-    var language: Locale.Language?
-    var isForced = false
-    var isHearingImpaired = false
+///
+/// Releases also keep subtitles whose whole name is the language, in a folder for the film ("Subs/2_English.srt",
+/// "SDH.eng.HI.srt", "Brazilian Portuguese (forced).srt"): these are read too, and their ``stem`` is empty. A two-letter word on
+/// its own is not enough there ("It.srt" is a film).
+public struct SubtitleFileName: Equatable, Sendable {
+    public private(set) var language: Locale.Language?
+    public private(set) var isForced = false
+    public private(set) var isHearingImpaired = false
+    /// The name without its extension, language and flags: the film's part ("Movie.Name"), empty when the name says only the language.
+    public private(set) var stem = ""
 
     private static let twoLetter: Set<String> = Set(Locale.LanguageCode.isoLanguageCodes.map(\.identifier).filter { $0.count == 2 })
     private static let threeLetter: [String: String] = [
@@ -139,15 +145,26 @@ struct SubtitleFileName {
     ]
     private static let forcedWords: Set<String> = ["forced", "force", "signs", "foreign"]
     private static let hearingWords: Set<String> = ["sdh", "cc", "hearing-impaired", "hearingimpaired"]
+    /// Words of a name that says only the language: which kind of it, and what the file is.
+    private static let regions: [String: [String: String]] = [
+        "pt": ["brazilian": "pt-BR", "brazil": "pt-BR", "european": "pt-PT", "portugal": "pt-PT"],
+        "es": ["latin": "es-419", "american": "es-419", "castilian": "es-ES", "european": "es-ES", "spain": "es-ES"],
+        "zh": ["simplified": "zh-Hans", "traditional": "zh-Hant"],
+        "fr": ["canadian": "fr-CA"],
+    ]
+    private static let regionWords = Set(regions.values.flatMap(\.keys))
+    private static let fileWords: Set<String> = ["sub", "subs", "subtitle", "subtitles", "full"]
 
-    init(_ fileName: String) {
-        var tokens = ((fileName as NSString).deletingPathExtension).split(separator: ".").map { $0.lowercased() }
-        guard tokens.count > 1 else { return }               // the first token is the film's name, never a hint
-        while tokens.count > 1, let last = tokens.last {
+    public init(_ fileName: String) {
+        let base = (fileName as NSString).deletingPathExtension
+        if readsAsLanguageOnly(base) { return }
+        var tokens = base.split(separator: ".").map(String.init)
+        defer { stem = tokens.joined(separator: ".") }
+        while tokens.count > 1, let last = tokens.last?.lowercased() {         // the first token is the film's name, never a hint
             if Self.forcedWords.contains(last) { isForced = true } else if Self.hearingWords.contains(last) { isHearingImpaired = true } else { break }
             tokens.removeLast()
         }
-        guard tokens.count > 1, let candidate = tokens.last else { return }
+        guard tokens.count > 1, let candidate = tokens.last?.lowercased() else { return }
         if candidate.count == 2, Self.twoLetter.contains(candidate) {
             language = Locale.Language(identifier: candidate)
         } else if let code = Self.threeLetter[candidate] ?? Self.names[candidate] {
@@ -156,5 +173,37 @@ struct SubtitleFileName {
                   let code = parsed.languageCode?.identifier, Self.twoLetter.contains(code) {
             language = parsed
         }
+        if language != nil { tokens.removeLast() }
+    }
+
+    /// Reads "2_English", "SDH.eng.HI", "Subtitles": only a language, flags, numbers and words for a subtitle file. `false`, with nothing
+    /// changed, when the name says anything else.
+    private mutating func readsAsLanguageOnly(_ name: String) -> Bool {
+        let words = name.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !$0.allSatisfy(\.isNumber) }
+        var codes = Set<String>(), regions = Set<String>()
+        var forced = false, hearing = false, saysFile = false
+        for word in words {
+            if let code = Self.threeLetter[word] ?? Self.names[word] {
+                codes.insert(code)
+            } else if Self.regionWords.contains(word) {
+                regions.insert(word)
+            } else if Self.forcedWords.contains(word) {
+                forced = true
+            } else if Self.hearingWords.contains(word) || word == "hi" {
+                hearing = true
+            } else if Self.fileWords.contains(word) {
+                saysFile = true
+            } else {
+                return false
+            }
+        }
+        guard codes.count == 1 || (codes.isEmpty && saysFile && regions.isEmpty) else { return false }
+        if let code = codes.first {
+            let region = Self.regions[code].flatMap { known in regions.compactMap { known[$0] }.first }
+            language = Locale.Language(identifier: region ?? code)
+        }
+        isForced = forced
+        isHearingImpaired = hearing
+        return true
     }
 }

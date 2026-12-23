@@ -37,6 +37,21 @@ struct TrackChoiceTests {
         #expect(subtitles.allSatisfy { $0.kind == .subtitle && $0.codec == "SubRip" })
     }
 
+    @Test("a sound that describes the pictures says so, is picked only when there is no other, and is marked for the system")
+    func audioDescription() async throws {
+        let (audio, _) = try await choices("fixture-described")
+        #expect(audio.map(\.isAudioDescription) == [true, nil] && audio.map(\.isDefault) == [true, false], "the described track is the file's default")
+        #expect(TrackPreferences(audioLanguages: ["en"]).pick(audio: audio, subtitles: []).audio == audio[1], "by language")
+        #expect(TrackPreferences().pick(audio: audio, subtitles: []).audio == audio[1], "by the file's default")
+        #expect(TrackPreferences().pick(audio: [audio[0]], subtitles: []).audio == audio[0], "the only sound of a film")
+
+        let info = try await Fixture.probe("fixture-described")
+        let session = try RemuxSession(source: FileByteSource(url: Fixture.url("fixture-described")), info: info, cancellation: CancellationFlag())
+        let master = String(decoding: try #require(try session.resource(path: "master.m3u8")).data, as: UTF8.self)
+        let marked = master.split(separator: "\n").filter { $0.hasPrefix("#EXT-X-MEDIA:TYPE=AUDIO") }.map { $0.contains("public.accessibility.describes-video") }
+        #expect(marked == [true, false], "\(master)")
+    }
+
     @Test("tracks the engine cannot play are not offered")
     func unplayable() async throws {
         let (audio, _) = try await choices("fixture-licensed-audio")      // DTS and TrueHD, both behind the licensed module

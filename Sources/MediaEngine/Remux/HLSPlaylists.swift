@@ -25,6 +25,8 @@ enum HLSPlaylists {
         var isDefault: Bool
         /// Whether the player may choose it by itself (the copies through the sound processor: only the host chooses them).
         var autoselect = true
+        /// Describes the pictures too: the system then plays it by itself only for people who asked for that in its settings.
+        var isAudioDescription = false
     }
 
     /// The name of a sound track's copy through the sound processor (unique, as rendition names must be; never shown by the app).
@@ -48,6 +50,7 @@ enum HLSPlaylists {
             attributes.append("DEFAULT=\(rendition.isDefault ? "YES" : "NO")")
             attributes.append("AUTOSELECT=\(rendition.autoselect || rendition.isDefault ? "YES" : "NO")")
             attributes.append("CHANNELS=\"\(rendition.channels)\"")
+            if rendition.isAudioDescription { attributes.append("CHARACTERISTICS=\"public.accessibility.describes-video\"") }
             attributes.append("URI=\(quoted(audioPlaylist(rendition.id)))")
             lines.append("#EXT-X-MEDIA:" + attributes.joined(separator: ","))
         }

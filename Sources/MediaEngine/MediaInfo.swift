@@ -72,6 +72,9 @@ public struct Track: Sendable, Equatable, Codable, Identifiable {
     /// (Blu-ray `.m2ts`), the stream id in an MPEG program stream (DVD `.vob`), the track number in Matroska. It is how a disc's
     /// own description files name the stream (see ``DiscInfo``).
     public var containerID: Int?
+    /// `true` for a sound track that also describes the pictures, for people who cannot see them (audio description), when the file
+    /// marks it so; `nil` otherwise.
+    public var isAudioDescription: Bool?
 }
 
 public struct Codec: Sendable, Equatable, Codable {

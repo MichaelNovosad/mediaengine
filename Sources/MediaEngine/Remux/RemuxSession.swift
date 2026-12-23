@@ -1288,7 +1288,8 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
             let name = audioNames[id] ?? "Audio \(id)"
             return HLSPlaylists.AudioRendition(id: id, name: name, language: output.track.language?.minimalIdentifier ?? language,
                                                channels: output.track.audio?.channels ?? 2, codecs: output.codecs,
-                                               isDefault: id == defaultID && defaultCopy == nil)
+                                               isDefault: id == defaultID && defaultCopy == nil,
+                                               isAudioDescription: output.track.isAudioDescription == true)
         }
         let externalRenditions = externalAudioIDs.compactMap { id -> HLSPlaylists.AudioRendition? in
             guard let output = outputs[id] else { return nil }
@@ -1303,7 +1304,8 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
                 let name = HLSPlaylists.soundCopyName(audioNames[source] ?? "Audio \(source)", slot: slot)
                 return HLSPlaylists.AudioRendition(id: id, name: name, language: original.track.language?.minimalIdentifier,
                                                    channels: max(original.track.audio?.channels ?? 2, 1), codecs: output.codecs,
-                                                   isDefault: id == defaultCopy, autoselect: id == defaultCopy)
+                                                   isDefault: id == defaultCopy, autoselect: id == defaultCopy,
+                                                   isAudioDescription: original.track.isAudioDescription == true)
             }
         }
         let subtitles = subtitleTracks.map { track -> HLSPlaylists.SubtitleRendition in

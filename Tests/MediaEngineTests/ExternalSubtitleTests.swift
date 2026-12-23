@@ -116,6 +116,23 @@ struct SubtitleFileNameTests {
         #expect(hints("Film.CHI.srt").language == "zh", "case does not matter")
     }
 
+    @Test("a file whose whole name is a language, as releases keep them in a folder for the film", arguments: [
+        ("2_English.srt", "en", false, false), ("English.srt", "en", false, false), ("SDH.eng.HI.srt", "en", false, true),
+        ("rus (forced).ass", "ru", true, false), ("10_Brazilian Portuguese.srt", "pt-BR", false, false), ("Chinese [Traditional].srt", "zh-TW", false, false),
+        ("4_Latin American Spanish SDH.srt", "es-419", false, true), ("Subtitles.srt", nil, false, false),
+    ])
+    func languageOnly(name: String, language: String?, forced: Bool, sdh: Bool) {
+        let parsed = SubtitleFileName(name)
+        #expect(parsed.language?.minimalIdentifier == language.map { Locale.Language(identifier: $0).minimalIdentifier }, "\(name)")
+        #expect(parsed.isForced == forced && parsed.isHearingImpaired == sdh && parsed.stem.isEmpty, "\(name): \(parsed)")
+    }
+
+    @Test("the film's part of the name is what stays without language and flags", arguments: [
+        ("Night.Harbour.2011.en.forced.srt", "Night.Harbour.2011"), ("Night Harbour (2011).srt", "Night Harbour (2011)"),
+        ("It.srt", "It"), ("The French Pier.srt", "The French Pier"), ("English.Korean.srt", "English"), ("The.Movie.xx.srt", "The.Movie.xx"),
+    ])
+    func stems(name: String, stem: String) { #expect(SubtitleFileName(name).stem == stem) }
+
     @Test("words in a film's name are not languages")
     func noFalseHints() {
         #expect(hints("The.Movie.srt").language == nil)

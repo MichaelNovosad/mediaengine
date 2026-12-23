@@ -143,6 +143,11 @@ log "fixture-multi.mkv  (3 s: four audio tracks incl. two English and a duplicat
   -disposition:s:0 default -disposition:s:1 hearing_impaired -disposition:s:2 forced \
   -f matroska fixture-multi.mkv
 
+log "fixture-described.mkv  (two English sound tracks: the first, the default, marked as audio description, the second the film's own; 3 s, copied from fixture-multi)"
+"$FF" -v error -y -i fixture-multi.mkv -map 0:v -map 0:a:1 -map 0:a:0 -c copy -map_metadata -1 -fflags +bitexact \
+  -metadata:s:a:0 language=eng -metadata:s:a:0 title="English" -metadata:s:a:1 language=eng -metadata:s:a:1 title="English" \
+  -disposition:a:0 default+visual_impaired -disposition:a:1 0 -f matroska fixture-described.mkv
+
 log "audio/ext-*  (external audio files: m4a/AAC, aac/ADTS, flac, ac3, mka/Opus, opus, ogg/Vorbis, wav; 3 s of a 700 Hz sine, mono, Vorbis stereo)"
 mkdir -p audio
 SINE="sine=frequency=700:sample_rate=48000:duration=3"

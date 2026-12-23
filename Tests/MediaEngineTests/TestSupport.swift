@@ -45,7 +45,7 @@ enum Fixture {
     static let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-    static let names = ["fixture-basic", "fixture-hevc", "fixture-hdr10", "fixture-hlg", "fixture-flac24", "fixture-opus-vorbis", "fixture-bframes", "fixture-subs-long", "fixture-multi", "fixture-ordered", "fixture-ordered-missing", "fixture-linked-opening", "fixture-licensed-audio", "fixture-anime", "fixture-ass-fx", "fixture-bitmap", "fixture-ts"]
+    static let names = ["fixture-basic", "fixture-hevc", "fixture-hdr10", "fixture-hlg", "fixture-flac24", "fixture-opus-vorbis", "fixture-bframes", "fixture-subs-long", "fixture-multi", "fixture-described", "fixture-ordered", "fixture-ordered-missing", "fixture-linked-opening", "fixture-licensed-audio", "fixture-anime", "fixture-ass-fx", "fixture-bitmap", "fixture-ts"]
 
     /// Legacy containers (extended profile, ANM-8). RealMedia can only be opened by the extended build; the others are
     /// demuxed by every build, but their plan says they need the extended module.

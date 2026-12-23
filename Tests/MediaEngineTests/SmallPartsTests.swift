@@ -41,7 +41,8 @@ struct ImageHeaderTests {
 struct CueScriptTests {
     @Test("cue text: italic, bold and underline become ASS tags; braces and entities cannot start an override block")
     func text() {
-        #expect(CueScript.assText(fromCue: "<i>Hello</i> <b>you</b> <u>there</u>") == "{\\i1}Hello{\\i0} {\\b1}you{\\b0} {\\u1}there{\\u0}")
+        #expect(CueScript.assText(fromCue: "<i>Hello</i> <b>you</b> <u>there</u>") == "{\\i1}Hello{\\i0} {\\b1}you{\\b} {\\u1}there{\\u0}",
+                "the end of bold is the style's own weight: the person may have made all lines bold")
         #expect(CueScript.assText(fromCue: "{\\pos(1,1)}a &lt;b&gt; &amp; c&nbsp;d") == "(\\pos(1,1))a <b> & c\u{00A0}d")
         #expect(CueScript.assText(fromCue: "one\r\ntwo\nthree") == "one\\Ntwo\\Nthree")
     }

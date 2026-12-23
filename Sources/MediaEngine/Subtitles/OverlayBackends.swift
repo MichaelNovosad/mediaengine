@@ -38,15 +38,18 @@ extension OverlayBackend {
 final class ASSBackend: OverlayBackend {
     let core: ASSRenderCore
 
-    /// Streams from a container: `header` is the codec's private data, the blocks follow through ``add(_:)``.
-    init?(header: Data, fonts: [(name: String, data: Data)], videoSize: CGSize?) {
+    /// Streams from a container: `header` is the codec's private data, the blocks follow through ``add(_:)``. `isPlain`: the header is the
+    /// engine's own (``CueScript/header``), for text without a style of its own.
+    init?(header: Data, fonts: [(name: String, data: Data)], videoSize: CGSize?, isPlain: Bool = false) {
         guard let core = ASSRenderCore(fonts: fonts, storageSize: videoSize), core.startTrack(header: header) else { return nil }
+        core.isPlain = isPlain
         self.core = core
     }
 
-    /// A complete script (an external `.ass` file).
-    init?(script: Data, fonts: [(name: String, data: Data)], videoSize: CGSize?) {
+    /// A complete script: an external `.ass` file or, `isPlain`, one the engine made of text without a style of its own.
+    init?(script: Data, fonts: [(name: String, data: Data)], videoSize: CGSize?, isPlain: Bool = false) {
         guard let core = ASSRenderCore(fonts: fonts, storageSize: videoSize), core.loadScript(script) else { return nil }
+        core.isPlain = isPlain
         self.core = core
     }
 

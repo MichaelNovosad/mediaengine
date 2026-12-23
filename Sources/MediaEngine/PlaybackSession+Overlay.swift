@@ -42,7 +42,7 @@ extension PlaybackSession {
             guard files.indices.contains(index), let script = files[index].assScript else {
                 throw MediaError.unsupported(detail: "only ASS and SSA subtitle files can be drawn by the engine")
             }
-            guard let backend = ASSBackend(script: script, fonts: fonts, videoSize: videoSize) else {
+            guard let backend = ASSBackend(script: script, fonts: fonts, videoSize: videoSize, isPlain: files[index].format != "ASS") else {
                 throw MediaError.engine(detail: "libass could not read the script")
             }
             let delay = files[index].delay
@@ -109,7 +109,7 @@ extension PlaybackSession {
     /// ``SubtitleRenderer/add(_:)`` gives it, in the plain style of the text tracks. `nil` when libass does not start.
     public func makeLiveSubtitleRenderer() -> SubtitleRenderer? {
         let videoSize = info.videoTracks.first?.video.map { CGSize(width: $0.width, height: $0.height) }
-        guard let backend = ASSBackend(header: Data(CueScript.header.utf8), fonts: [], videoSize: videoSize) else { return nil }
+        guard let backend = ASSBackend(header: Data(CueScript.header.utf8), fonts: [], videoSize: videoSize, isPlain: true) else { return nil }
         return SubtitleRenderer(backend: backend, loader: nil, cancellation: cancellation,
                                 offset: { [weak self] in self?.state.withLock { $0.remux?.mediaShift } ?? 0 })
     }
@@ -132,7 +132,7 @@ extension PlaybackSession {
             return ass
         }
         // SubRip, WebVTT and Timed Text: drawn in a plain default style through the same renderer.
-        guard let ass = ASSBackend(header: Data(CueScript.header.utf8), fonts: fonts, videoSize: videoSize) else {
+        guard let ass = ASSBackend(header: Data(CueScript.header.utf8), fonts: fonts, videoSize: videoSize, isPlain: true) else {
             throw MediaError.engine(detail: "libass could not start")
         }
         return ass

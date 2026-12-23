@@ -1,12 +1,15 @@
 import Foundation
 
-/// How the person wants the subtitles that the engine draws: their size, the colour of the text and a background behind the lines. All
-/// sit on top of what the file says; `standard` leaves the file alone.
+/// How the person wants the subtitles that the engine draws: their size, the colour of the text, a background behind the lines, the font,
+/// bold letters and the outline. All sit on top of what the file says; `standard` leaves the file alone.
 ///
 /// Size applies to every text subtitle, styled ASS ones too. The colour and the background apply to lines that look like plain dialogue
 /// (every SubRip, WebVTT and Timed Text line, and the ordinary lines of an ASS file); text that the ASS file positions or colours on purpose
 /// (signs, karaoke) keeps its own look. With a background and no colour of its own the text is white: libass replaces the colours of a line
 /// together, so the file's own text colour cannot be kept beside a box. Picture subtitles (PGS, VobSub, DVB) are not changed.
+///
+/// The font, bold and the outline apply only to text without a style of its own (SubRip, WebVTT, Timed Text, lines made while a film
+/// plays): an ASS file keeps the fonts and outlines its author chose.
 public struct SubtitleAppearance: Equatable, Sendable {
     /// What is drawn behind the lines of one subtitle, as presets of ``box``.
     public enum Background: Int, CaseIterable, Equatable, Sendable {
@@ -27,6 +30,29 @@ public struct SubtitleAppearance: Equatable, Sendable {
         }
     }
 
+    /// The fonts to choose from. Every iPhone, iPad and Mac has them in regular and bold, they hold Latin, Greek and Cyrillic letters, and
+    /// libass draws them at nearly the same height, so that a change of the font is not a change of the size (Avenir Next came out a quarter
+    /// smaller). Letters they lack (Chinese, Japanese, Korean, Hindi, Arabic …) come from the system's fallback font.
+    public enum Font: String, CaseIterable, Sendable {
+        /// The engine's plain style.
+        case helvetica = "Helvetica"
+        case trebuchet = "Trebuchet MS"
+        case verdana = "Verdana"
+        case georgia = "Georgia"
+
+        /// The family's name, as fonts are listed everywhere.
+        public var family: String { rawValue }
+    }
+
+    /// The dark edge around the letters.
+    public enum Outline: Int, CaseIterable, Sendable {
+        /// No edge and no shadow.
+        case none
+        /// The engine's plain style.
+        case thin
+        case strong
+    }
+
     /// The range of ``scale``: from half to two and a half times the size the file asks for.
     public static let scaleRange: ClosedRange<Double> = 0.5...2.5
 
@@ -37,11 +63,17 @@ public struct SubtitleAppearance: Equatable, Sendable {
     /// One box behind all the lines of a subtitle, as `0xRRGGBBAA`: its colour and how opaque it is (`FF` hides the picture behind it,
     /// less lets it through). `nil`: no box, the file's outline and shadow. A box that is wholly clear counts as none.
     public var box: UInt32?
+    public var font: Font
+    public var bold: Bool
+    public var outline: Outline
 
-    public init(scale: Double = 1, color: UInt32? = nil, box: UInt32? = nil) {
+    public init(scale: Double = 1, color: UInt32? = nil, box: UInt32? = nil, font: Font = .helvetica, bold: Bool = false, outline: Outline = .thin) {
         self.scale = scale.isFinite ? min(max(scale, Self.scaleRange.lowerBound), Self.scaleRange.upperBound) : 1
         self.color = color.map { $0 & 0xFFFFFF }
         self.box = box.flatMap { $0 & 0xFF == 0 ? nil : $0 }
+        self.font = font
+        self.bold = bold
+        self.outline = outline
     }
 
     /// The same with one of the preset backgrounds.
@@ -51,5 +83,5 @@ public struct SubtitleAppearance: Equatable, Sendable {
 
     public static let standard = SubtitleAppearance()
 
-    public var isStandard: Bool { abs(scale - 1) < 0.001 && color == nil && box == nil }
+    public var isStandard: Bool { abs(scale - 1) < 0.001 && color == nil && box == nil && font == .helvetica && !bold && outline == .thin }
 }

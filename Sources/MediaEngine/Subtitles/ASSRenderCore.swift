@@ -122,40 +122,65 @@ final class ASSRenderCore {
         cache = nil
     }
 
-    /// The viewer's size and colour over the file's styling (see ``SubtitleAppearance``). The next frame is drawn again.
+    /// The track is the engine's own plain script (``CueScript``), not an ASS file with a style of its own: only then do the font, bold and
+    /// the outline of an appearance apply.
+    var isPlain = false
+
+    /// The viewer's size and look over the file's styling (see ``SubtitleAppearance``). The next frame is drawn again.
     func setAppearance(_ appearance: SubtitleAppearance) {
         ass_set_font_scale(renderer, appearance.scale)
+        let font = isPlain ? appearance.font : .helvetica, bold = isPlain && appearance.bold, outline = isPlain ? appearance.outline : .thin
+        var bits: UInt32 = 0
+        // The sizes of an override count for a script 288 high, and libass scales them.
+        var style = ASS_Style()
         if appearance.color != nil || appearance.box != nil {
             // libass colours are 0xRRGGBBAA with the last byte the transparency: 0 is opaque. The outline stays black and the shadow half clear,
-            // like the style the engine gives plain text cues. A background is libass's BorderStyle 4: one box behind all the lines of an
-            // event, in BackColour, reaching `Shadow` past them; the override's sizes count for a script 288 high and libass scales them.
+            // like the style the engine gives plain text cues.
             let text = (appearance.color ?? 0xFFFFFF) << 8
-            var style = ASS_Style()
-            style.Name = strdup("")
-            style.FontName = strdup("")
             style.PrimaryColour = text
             style.SecondaryColour = text
             style.OutlineColour = 0x0000_0000
             style.BackColour = appearance.box.map(Self.libassColour) ?? Self.shadowColour
-            var bits = ASS_OVERRIDE_BIT_COLORS.rawValue
-            if appearance.box != nil {
-                style.BorderStyle = 4
-                style.Outline = Self.boxOutline
-                style.Shadow = Self.boxPadding
-                bits |= ASS_OVERRIDE_BIT_BORDER.rawValue
+            bits |= ASS_OVERRIDE_BIT_COLORS.rawValue
+        }
+        if appearance.box != nil {
+            // A background is libass's BorderStyle 4: one box behind all the lines of an event, in BackColour, reaching `Shadow` past them.
+            style.BorderStyle = 4
+            style.Outline = switch outline {
+            case .none: 0
+            case .thin: Self.boxOutline
+            case .strong: Self.strongBoxOutline
             }
-            ass_set_selective_style_override(renderer, &style)       // copies the strings
+            style.Shadow = Self.boxPadding
+            bits |= ASS_OVERRIDE_BIT_BORDER.rawValue
+        } else if outline != .thin {
+            style.BorderStyle = 1
+            style.Outline = outline == .none ? 0 : Self.strongOutline
+            style.Shadow = outline == .none ? 0 : Self.plainShadow
+            bits |= ASS_OVERRIDE_BIT_BORDER.rawValue
+        }
+        if font != .helvetica { bits |= ASS_OVERRIDE_BIT_FONT_NAME.rawValue }
+        if bold {
+            style.Bold = 1
+            bits |= ASS_OVERRIDE_BIT_ATTRIBUTES.rawValue
+        }
+        if bits != 0 {
+            style.Name = strdup("")
+            style.FontName = strdup(font.family)
+            ass_set_selective_style_override(renderer, &style)       // copies the font's name
             free(style.Name)
             free(style.FontName)
-            ass_set_selective_style_override_enabled(renderer, Int32(bits))
-        } else {
-            ass_set_selective_style_override_enabled(renderer, 0)
         }
+        ass_set_selective_style_override_enabled(renderer, Int32(bits))
         cache = nil
     }
 
+    /// The strong outline without a box: 5 pixels at 1080, where the plain style's is 3; its shadow stays the plain style's 1.
+    static let strongOutline = 5 * 288.0 / 1080
+    static let plainShadow = 288.0 / 1080
     /// Around the letters inside a box: thinner than the plain style's 3 at 1080 (0.8 at 288), enough to keep the edges clean on a shaded box.
     static let boxOutline = 0.6
+    static let strongBoxOutline = 1.0
     /// How far the box reaches past the lines, at 288 (about 11 pixels at 1080).
     static let boxPadding = 3.0
 

@@ -67,7 +67,8 @@ enum CueScript {
         var result = text.replacingOccurrences(of: "&lt;", with: "\u{1}").replacingOccurrences(of: "&gt;", with: "\u{2}")
             .replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&nbsp;", with: "\u{00A0}")
         result = result.replacingOccurrences(of: "{", with: "(").replacingOccurrences(of: "}", with: ")")
-        for (from, to) in [("<i>", "{\\i1}"), ("</i>", "{\\i0}"), ("<b>", "{\\b1}"), ("</b>", "{\\b0}"), ("<u>", "{\\u1}"), ("</u>", "{\\u0}")] {
+        // The end of bold is the style's own weight, which the person may have made bold (`SubtitleAppearance.bold`).
+        for (from, to) in [("<i>", "{\\i1}"), ("</i>", "{\\i0}"), ("<b>", "{\\b1}"), ("</b>", "{\\b}"), ("<u>", "{\\u1}"), ("</u>", "{\\u0}")] {
             result = result.replacingOccurrences(of: from, with: to)
         }
         result = result.replacingOccurrences(of: "\u{1}", with: "<").replacingOccurrences(of: "\u{2}", with: ">")

@@ -5,7 +5,7 @@ import Testing
 
 private let frameSize = CGSize(width: 960, height: 540)
 
-@Suite("Subtitle size, colour and background")
+@Suite("Subtitle size, colour, background, font and outline")
 struct SubtitleAppearanceTests {
     private func renderer() async throws -> (PlaybackSession, SubtitleRenderer) {
         let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
@@ -121,6 +121,95 @@ struct SubtitleAppearanceTests {
         #expect(!SubtitleAppearance(box: 0x0000_00FF).isStandard)
     }
 
+    @Test("another font draws other letters at nearly the same height, and the standard font gives the first look back (EGA-236)",
+          arguments: SubtitleAppearance.Font.allCases.filter { $0 != .helvetica })
+    func font(_ font: SubtitleAppearance.Font) async throws {
+        let (session, renderer) = try await renderer()
+        defer { renderer.close(); session.close() }
+        let plain = shot(renderer), letters = try #require(plain.bounds())
+        renderer.appearance = SubtitleAppearance(font: font)
+        let other = shot(renderer), box = try #require(other.bounds())
+        #expect(other.rgba != plain.rgba, "\(font.family) is not Helvetica")
+        let height = Double(box.maxY - box.minY + 1) / Double(letters.maxY - letters.minY + 1)
+        #expect(height > 0.85 && height < 1.15, "\(font.family) is \(height) as high as Helvetica")
+        renderer.appearance = .standard
+        #expect(shot(renderer).rgba == plain.rgba)
+    }
+
+    @Test("bold makes the letters heavier, and a line that ends its own bold goes on in the person's weight (EGA-236)")
+    func bold() async throws {
+        let (session, renderer) = try await renderer()
+        defer { renderer.close(); session.close() }
+        let white = { (r: Int, g: Int, b: Int) in r > 235 && g > 235 && b > 235 }
+        let regular = count(shot(renderer), where: white)
+        renderer.appearance = SubtitleAppearance(bold: true)
+        #expect(Double(count(shot(renderer), where: white)) > Double(regular) * 1.2)
+
+        func drawn(_ text: String, bold: Bool) throws -> [UInt8] {
+            let sample = try #require(SubtitleRenderer.sample(text))
+            defer { sample.close() }
+            sample.appearance = SubtitleAppearance(bold: bold)
+            return Shot(sample.frame(at: 1, size: frameSize)).rgba
+        }
+        #expect(try drawn("<b>Hello</b> world", bold: true) == drawn("Hello world", bold: true))
+        #expect(try drawn("<b>Hello</b> world", bold: false) != drawn("<b>Hello world</b>", bold: false), "without it, bold ends where the line says")
+    }
+
+    @Test("the outline can be taken away or made strong, with a box too (EGA-236)")
+    func outline() async throws {
+        let (session, renderer) = try await renderer()
+        defer { renderer.close(); session.close() }
+        let dark = { (r: Int, g: Int, b: Int) in r < 30 && g < 30 && b < 30 }
+        let white = { (r: Int, g: Int, b: Int) in r > 235 && g > 235 && b > 235 }
+        let thin = shot(renderer), edge = count(thin, where: dark)
+        renderer.appearance = SubtitleAppearance(outline: .none)
+        let none = shot(renderer)
+        #expect(count(none, where: dark) == 0 && count(none, where: white) > 200, "only the white letters are left")
+        renderer.appearance = SubtitleAppearance(outline: .strong)
+        #expect(Double(count(shot(renderer), where: dark)) > Double(edge) * 1.2)
+        renderer.appearance = SubtitleAppearance(outline: .thin)
+        #expect(shot(renderer).rgba == thin.rgba)
+
+        let box = SubtitleAppearance(background: .solid).box
+        for outline in SubtitleAppearance.Outline.allCases {
+            renderer.appearance = SubtitleAppearance(box: box, outline: outline)
+            #expect(shot(renderer).fill > 0.98, "the box stays whole, outline \(outline)")
+        }
+    }
+
+    @Test("an ASS file keeps the font, the weight and the outline its author chose (EGA-236)")
+    func styledFile() async throws {
+        let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
+        defer { session.close() }
+        let script = assScript(["Dialogue: 0,0:00:01.00,0:00:09.00,Default,,0,0,0,,Hello world"], font: "Helvetica", size: 40)
+        try session.add(SubtitleTrack(data: Data(script.utf8), name: "Film.en.ass"))
+        let renderer = try await session.makeSubtitleRenderer(for: try #require(session.overlayChoices.first { $0.isExternal }))
+        defer { renderer.close() }
+        try await renderer.prepare(at: 2)
+        let own = shot(renderer)
+        #expect(!own.isEmpty)
+        renderer.appearance = SubtitleAppearance(font: .georgia, bold: true, outline: .strong)
+        #expect(shot(renderer).rgba == own.rgba)
+    }
+
+    /// Words in the alphabets of the languages the app speaks, made up for the test.
+    static let greetings = ["Ελληνικά άήώ", "Русский ёъ", "Українська ґєії", "Polski ąćęłńśźż", "Magyar őű", "Türkçe ğışİ", "Română șț", "简体中文们这", "繁體中文們這",
+                            "日本語のテキスト", "한국어 자막", "हिन्दी उपशीर्षक"]
+
+    @Test("every font shows every language the app speaks, with the system's fonts for what it lacks (EGA-236)", arguments: SubtitleAppearance.Font.allCases)
+    func alphabets(_ font: SubtitleAppearance.Font) throws {
+        for text in Self.greetings {
+            let core = try #require(ASSRenderCore(fonts: [], storageSize: nil))
+            #expect(core.loadScript(Data(CueScript.script(cues: [SubtitleCue(start: 0, end: 10, text: text)]).utf8)))
+            core.isPlain = true
+            core.setAppearance(SubtitleAppearance(font: font, bold: true))
+            let shot = Shot(core.render(atMilliseconds: 1000, width: 960, height: 540).rendered, frame: (960, 540))
+            let box = try #require(shot.bounds(), "\(font.family): \(text)")
+            #expect(box.maxX - box.minX > 60 && shot.fill < 0.9, "\(font.family): \(text), \(box), fill \(shot.fill)")
+            #expect(!core.log.all.contains { $0.contains("failed to find any fallback") }, "\(font.family): \(text): \(core.log.all)")
+        }
+    }
+
     @Test("a sample line without a film: drawn by libass at the bottom in the middle, in the chosen look")
     func sample() throws {
         let renderer = try #require(SubtitleRenderer.sample("Subtitles will look like this."))
@@ -161,5 +250,6 @@ struct SubtitleAppearanceTests {
         #expect(SubtitleAppearance(scale: 10).scale == 2.5 && SubtitleAppearance(scale: 0.1).scale == 0.5 && SubtitleAppearance(scale: .nan).scale == 1)
         #expect(SubtitleAppearance(color: 0x1_FF8800).color == 0xFF8800)
         #expect(SubtitleAppearance.standard.isStandard && !SubtitleAppearance(scale: 1.2).isStandard && !SubtitleAppearance(color: 0xFFFFFF).isStandard)
+        #expect(!SubtitleAppearance(font: .verdana).isStandard && !SubtitleAppearance(bold: true).isStandard && !SubtitleAppearance(outline: .none).isStandard)
     }
 }

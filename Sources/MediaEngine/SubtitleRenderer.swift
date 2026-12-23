@@ -349,7 +349,7 @@ extension SubtitleRenderer {
     /// Pass the frame the picture would have to ``frame(at:size:)``. `nil` when libass does not start.
     public static func sample(_ text: String) -> SubtitleRenderer? {
         let script = CueScript.script(cues: [SubtitleCue(start: 0, end: 86_400, text: text)])
-        guard let backend = ASSBackend(script: Data(script.utf8), fonts: [], videoSize: nil) else { return nil }
+        guard let backend = ASSBackend(script: Data(script.utf8), fonts: [], videoSize: nil, isPlain: true) else { return nil }
         return SubtitleRenderer(backend: backend, loader: nil, cancellation: CancellationFlag(), offset: { 0 })
     }
 }

@@ -267,11 +267,16 @@ final class PreviewMaker: @unchecked Sendable {
         return software.receive()?.pixelBuffer
     }
 
-    /// A decoded picture as a `CGImage`, converted to BGRA at most ``maximumSide`` pixels on its longest side when it is not already.
     private func image(from buffer: CVPixelBuffer) -> CGImage? {
+        Self.image(from: buffer, longest: Self.maximumSide, transfer: &transfer)
+    }
+
+    /// A decoded picture as a `CGImage`, converted to BGRA at most `longest` pixels on its longest side when it is not already.
+    /// `transfer` is made when it is first needed.
+    static func image(from buffer: CVPixelBuffer, longest: Int, transfer: inout VTPixelTransferSession?) -> CGImage? {
         var picture = buffer
         let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
-        let size = Self.scaled(width: width, height: height)
+        let size = scaled(width: width, height: height, longest: longest)
         if CVPixelBufferGetPixelFormatType(buffer) != kCVPixelFormatType_32BGRA || size.width != width || size.height != height {
             if transfer == nil {
                 var made: VTPixelTransferSession?
@@ -290,10 +295,10 @@ final class PreviewMaker: @unchecked Sendable {
         return image
     }
 
-    /// The size a still is made at: the picture's own, or smaller to fit ``maximumSide``, even numbers.
-    static func scaled(width: Int, height: Int) -> (width: Int, height: Int) {
+    /// The size a still is made at: the picture's own, or smaller to fit `longest`, even numbers.
+    static func scaled(width: Int, height: Int, longest: Int = maximumSide) -> (width: Int, height: Int) {
         guard width > 0, height > 0 else { return (max(width, 2), max(height, 2)) }
-        let factor = min(1, Double(maximumSide) / Double(max(width, height)))
+        let factor = min(1, Double(longest) / Double(max(width, height)))
         func even(_ value: Double) -> Int { max(2, Int((value / 2).rounded()) * 2) }
         return (factor < 1 ? even(Double(width) * factor) : width, factor < 1 ? even(Double(height) * factor) : height)
     }

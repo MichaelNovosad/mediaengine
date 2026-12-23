@@ -45,6 +45,33 @@ struct SoftwarePipelineTests {
         await pipeline.close()
     }
 
+    @Test("the picture on the screen: the one at the place while paused, the running one while playing, none after the end of the pipeline",
+          .enabled(if: isExtendedBuild))
+    func pictureOnTheScreen() async throws {
+        let (pipeline, _, info) = try await pipeline("fixture-avi-xvid")                    // key pictures at 0, 1 and 2 s
+        let frame = 1 / (info.videoTracks.first?.video?.frameRate ?? 25)
+        #expect(pipeline.displayedFrame() == nil, "nothing yet")
+        for place in [1.6, 0.4] {
+            pipeline.synchronizer.setRate(0, time: CMTime(seconds: place, preferredTimescale: 90_000))
+            await pipeline.start(at: place)
+            #expect(await waitUntil(15) { pipeline.displayedFrame() != nil })
+            #expect(await waitUntil(5) { pipeline.currentStatistics.queued > 3 }, "more are waiting behind it")
+            let shown = try #require(pipeline.displayedFrame())
+            #expect(abs(shown.time - place) < frame, "asked for \(place), shown \(shown.time)")
+        }
+        pipeline.synchronizer.setRate(1, time: CMTime(seconds: 0.4, preferredTimescale: 90_000))
+        for _ in 0..<5 {
+            try await Task.sleep(for: .milliseconds(150))
+            let before = pipeline.synchronizer.currentTime().seconds
+            let shown = try #require(pipeline.displayedFrame())
+            let after = pipeline.synchronizer.currentTime().seconds
+            #expect(shown.time <= after, "never one that is still to come: \(shown.time) at \(after)")
+            if testPatience == 1 { #expect(shown.time > before - 3 * frame, "\(shown.time) at \(before)") }
+        }
+        await pipeline.close()
+        #expect(pipeline.displayedFrame() == nil)
+    }
+
     @Test("Enhanced Quality: every picture the scaler takes is shown larger, and the film still plays to its end",
           .enabled(if: isExtendedBuild && PictureEnhancer.scale(width: 320, height: 240) != nil))
     func enhanced() async throws {

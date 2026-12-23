@@ -93,6 +93,8 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
     private let endHandler = Mutex<(@Sendable () -> Void)?>(nil)
     private let failureHandler = Mutex<(@Sendable (MediaError) -> Void)?>(nil)
     private let task = Mutex<Task<Void, Never>?>(nil)
+    /// The pictures given to the layer that are on the screen or still to come, oldest first (the layer holds the same ones).
+    private let handed = Mutex<[DecodedFrame]>([])
     /// A read that fails (a server that dropped out) is tried again this many times in a row, after `retryWait` each, from just
     /// after the last picture; then the pipeline reports a failure.
     private let readRetries: Int
@@ -136,6 +138,21 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
 
     /// Called for every picture handed to the layer (tests and diagnostics).
     func onFrame(_ handler: (@Sendable (DecodedFrame) -> Void)?) { hook.withLock { $0 = handler } }
+    /// The picture on the screen now, playing or paused: the last one whose time has come, or the first one after a start or a jump
+    /// (it is shown at once). `nil` before the first picture. The renderer's own `displayedPixelBuffer()` answers only while paused.
+    func displayedFrame() -> DecodedFrame? {
+        let now = synchronizer.currentTime().seconds
+        return handed.withLock { frames in frames.last { $0.time <= now } ?? frames.first }
+    }
+
+    private func noteHanded(_ frame: DecodedFrame) {
+        let now = synchronizer.currentTime().seconds
+        handed.withLock { frames in
+            if let shown = frames.lastIndex(where: { $0.time <= now }) { frames.removeFirst(shown) }
+            frames.append(frame)
+        }
+    }
+
     /// Called once when the stream has no more pictures.
     func onEnd(_ handler: (@Sendable () -> Void)?) { endHandler.withLock { $0 = handler } }
 
@@ -146,6 +163,7 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
     /// one at once, so a paused player shows the picture it was moved to). Whatever was queued is thrown away first.
     func start(at time: Double) async {
         await stop()
+        handed.withLock { $0 = [] }
         await sink.flush(removingDisplayedImage: false)
         let discardBefore = max(time, 0)
         decoder.flush()
@@ -177,6 +195,7 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
     /// Stops and forgets what was queued; used before the owner of the pipeline lets it go.
     func close() async {
         await stop()
+        handed.withLock { $0 = [] }
         await sink.flush(removingDisplayedImage: true)
         enhancer.end()
     }
@@ -274,6 +293,7 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
                 // bytes it holds, and counting those let a server that stayed away be tried for ever.
                 failures = 0
                 lastQueued = frame.time
+                noteHanded(shown)
                 statistics.withLock { $0.queued += 1; $0.lastQueuedTime = frame.time }
                 hook.withLock { $0 }?(frame)
             case .stop:

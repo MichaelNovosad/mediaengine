@@ -4,6 +4,7 @@ import CoreMedia
 import Foundation
 import Observation
 import os
+import VideoToolbox
 
 /// Plays a file with the engine's own decoders: the pictures are decoded in software and shown on ``displayLayer`` (put
 /// it in a view with ``MediaVideoView``), the sound comes from AVPlayer through the engine's audio stream, and the two
@@ -313,6 +314,20 @@ public final class SoftwareController: PlaybackController {
         } else {
             await pipeline.start(at: max(pipeline.synchronizer.currentTime().seconds, 0))
         }
+    }
+
+    /// The picture on the screen now, playing or paused, at its full size and in the stream's own pixels (see ``PreviewPicture/image``;
+    /// with ``enhancesPicture`` the larger one that is shown). `nil` before the first picture. ``PlaybackSession/previewPicture(at:)`` is
+    /// quicker for a place far away, but gives the keyframe there, not this picture.
+    public func displayedPicture() async -> PreviewPicture? {
+        guard let frame = pipeline.displayedFrame() else { return nil }
+        return await Self.still(of: frame)
+    }
+
+    @concurrent nonisolated private static func still(of frame: DecodedFrame) async -> PreviewPicture? {
+        var transfer: VTPixelTransferSession?
+        defer { if let transfer { VTPixelTransferSessionInvalidate(transfer) } }
+        return PreviewMaker.image(from: frame.pixelBuffer, longest: .max, transfer: &transfer).map { PreviewPicture(image: $0, time: frame.time) }
     }
 
     public func seek(to time: TimeInterval) async {

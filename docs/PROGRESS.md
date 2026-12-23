@@ -166,6 +166,12 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-23 **The picture on the screen, from the engine's own player** (the app's Jira EGA-226). Public: `SoftwareController.displayedPicture()`,
+  at full size in the stream's own pixels, playing and paused. The pipeline remembers the pictures it handed to the layer that are shown
+  or still to come (the layer holds the same ones); the last one whose time has come is the shown one. Apple's own call
+  (`AVSampleBufferVideoRenderer.displayedPixelBuffer()`) answers only while paused. `previewPicture(at:)` is unchanged. **Checked:** `--filter SoftwarePipelineTests` 9 tests (extended variant), among them the
+  new `pictureOnTheScreen` (paused at a place, running, closed), on the Mac at normal priority; at background priority, beside
+  another build, the timing tests dropped pictures and failed (not tried without this change). **Not checked:** an iPhone or iPad.
 - 2026-12-23 **A spoken line that fills in word by word** (the app's Jira EGA-36): `SpokenLine` (words with their starts, the line's end) and
   `SubtitleRenderer.add(_: [SpokenLine])`. Each step is an event of its own with the whole line laid out and the words to come wholly
   clear, so the words shown stay where they are; whole milliseconds, no gap between steps; the last tag gives the colours back, as libass

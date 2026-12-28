@@ -166,6 +166,14 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-28 **A jump in an MPEG stream shows the picture asked for** (the app's Jira EGA-265). In the engine's own player a jump in an MPEG program or
+  transport stream without a disc's index came out at the next key picture, up to a group of pictures late: FFmpeg's search ends at the last packet before
+  the time, whatever picture it holds. `PacketReader.seekToKeyPicture(stream:atOrBefore:)` begins half a second earlier, and 2, 6 and 15 s earlier
+  while the first key picture it meets comes after the time, and goes to that picture. The remuxer and the preview pictures have their own way and are
+  unchanged. **Checked** (Mac, extended): `jumpsToThePicture` on three formats, 25 places forwards and back (34 wrong pictures before), the pipeline,
+  controller, interlaced, legacy and preview suites. **Not checked:** a long film from a server (each such jump reads up to one group of pictures twice), a
+  device. **Seen on the way, not changed:** `BlurayTitleTests.remuxes` passes only in extended-plus (the app's variant); in extended the AAC pieces of a
+  film in two files hold too many packets or none, since the test was written (EGA-35).
 - 2026-12-28 **Subtitle files of pictures: `.sup` and `.idx` with `.sub`** (the app's Jira EGA-235). `PGSFile` and `VobSubFile` read the two formats in Swift
   from any byte source, a window of time at a time; FFmpeg's own decoders draw them, so nothing was added to the build. A `.sup` has no index: a place is
   found by halving the file. On a server only the chosen file is read (`opensLater`). Fixed on the way: a film without subtitles of its own refused every
@@ -186,7 +194,7 @@ toolchain; none blocks the release.
   `SoftwareController.seek` leaves the sound where the newest jump puts it, and does nothing after `close()`. **Checked:** 12 rounds of five
   overlapping calls on two formats, and quick jumps while a film plays with its sound, among 27 tests in 5 suites (Mac, extended). **Known, not
   changed:** in an MPEG program stream a jump of less than 20 s can come out at the next key picture (0.33 s late in the 3-second fixture;
-  FFmpeg's own search). **Not checked:** a device.
+  FFmpeg's own search; right since EGA-265). **Not checked:** a device.
 - 2026-12-28 **What a stress test of the app found in the engine** (the app's Jira EGA-261). No public API changed, but two behaviours a host sees:
   `AVPlayerController.state` follows a player that something else stopped or started (Picture in Picture's button, the system as the app leaves the
   screen, a call), after 0.3 s, and the system's own Play starts at the chosen speed (`AVPlayer.defaultRate`). **Reading:** a server that sends fewer

@@ -367,6 +367,36 @@ final class PacketReader: PacketSource {
     }
 
     /// The next packet of any stream, or `nil` at the end of the file.
+    /// Positions the reader where a decoder can begin: at a key picture shown at or before `timestamp`. ``seek(stream:to:)`` is enough where
+    /// an index or a disc lists the key pictures. In other MPEG transport and program streams FFmpeg's search ends at the last packet decoded
+    /// before the time, whatever picture it holds, and the decoder showed nothing before the next key picture: a jump came out up to a
+    /// whole group of pictures late (the app's Jira EGA-265). The search therefore begins a little earlier, and earlier again while the
+    /// first key picture it meets comes after the time.
+    func seekToKeyPicture(stream index: Int, atOrBefore timestamp: Int64) throws {
+        guard indexesKeyframes, !untimedStreams.contains(index), discOffset(stream: index, atOrBefore: timestamp + originTicks(index)) == nil else {
+            return try seek(stream: index, to: timestamp)
+        }
+        let base = timeBase(index), seconds = base.seconds(timestamp)
+        for back in [0.5, 2, 6, 15] {
+            guard seconds - back > 0 else { return try rewind() }
+            try seek(stream: index, to: base.ticks(seconds: seconds - back))
+            guard let key = try nextKeyPicture(stream: index), key.pts <= timestamp else { continue }
+            if av_seek_frame(format, -1, key.position, AVSEEK_FLAG_BYTE) >= 0 { return }
+        }
+        try seek(stream: index, to: timestamp)
+    }
+
+    /// The first key picture from the read position on whose place in the file is known, reading at most 24 MB of the stream.
+    private func nextKeyPicture(stream index: Int) throws -> MediaPacket? {
+        var bytes = 0
+        while bytes < 24 << 20, let packet = try next() {
+            guard packet.stream == index else { continue }
+            if packet.isKeyframe, packet.position >= 0 { return packet }
+            bytes += packet.data.count
+        }
+        return nil
+    }
+
     func next() throws -> MediaPacket? {
         while true {
             let result = av_read_frame(format, packet)

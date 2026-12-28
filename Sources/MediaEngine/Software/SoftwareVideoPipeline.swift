@@ -199,7 +199,7 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
         // reading on from where the reader was would show the pictures of the old place.
         var placed = true
         do {
-            if discardBefore <= 0 { try reader.rewind() } else { try reader.seek(stream: stream, to: reader.timeBase(stream).ticks(seconds: discardBefore)) }
+            if discardBefore <= 0 { try reader.rewind() } else { try reader.seekToKeyPicture(stream: stream, atOrBefore: reader.timeBase(stream).ticks(seconds: discardBefore)) }
         } catch {
             placed = false
         }
@@ -267,7 +267,7 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
                 do {
                     if repositioning {
                         // As ``start(at:)``: from the very start the file is opened again (a seek to 0 skips priming packets).
-                        if discardBefore <= 0 { try reader.rewind() } else { try reader.seek(stream: stream, to: reader.timeBase(stream).ticks(seconds: discardBefore)) }
+                        if discardBefore <= 0 { try reader.rewind() } else { try reader.seekToKeyPicture(stream: stream, atOrBefore: reader.timeBase(stream).ticks(seconds: discardBefore)) }
                         reader.limit(to: [stream])
                         repositioning = false
                     }

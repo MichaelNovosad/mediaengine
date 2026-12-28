@@ -72,11 +72,29 @@ struct SoftwarePipelineTests {
         #expect(pipeline.displayedFrame() == nil)
     }
 
+    @Test("a jump shows the picture asked for, also between two key pictures of an MPEG stream (the app's EGA-265)",
+          .enabled(if: isExtendedBuild), arguments: ["fixture-mpeg2", "fixture-interlaced-tff", "fixture-avi-xvid"])
+    func jumpsToThePicture(name: String) async throws {
+        let (pipeline, _, info) = try await pipeline(name)
+        let frame = 1 / (info.videoTracks.first?.video?.frameRate ?? 25)
+        let length = try #require(info.duration)
+        // Forwards, then backwards: what was read on the way there is known to the reader on the way back.
+        let places = Array(stride(from: 0.1, to: length - 0.2, by: 0.23))
+        for place in places + places.reversed() {
+            pipeline.synchronizer.setRate(0, time: CMTime(seconds: place, preferredTimescale: 90_000))
+            await pipeline.start(at: place)
+            #expect(await waitUntil(15) { pipeline.displayedFrame() != nil })
+            let shown = try #require(pipeline.displayedFrame())
+            #expect(abs(shown.time - place) < frame, "asked for \(place), shown \(shown.time)")
+        }
+        await pipeline.close()
+    }
+
     @Test("jumps quicker than one takes, and a stop among them: one after the other, and the pictures come from the last place (the app's EGA-261)",
           .enabled(if: isExtendedBuild), arguments: ["fixture-mpeg2", "fixture-avi-xvid"])
     func quickJumps(name: String) async throws {
         let (pipeline, _, _) = try await pipeline(name)
-        // Where one jump alone gets to: in a program stream a short jump can come out at the next key picture.
+        // Where one jump alone gets to.
         var alone: [Double: Double] = [:]
         for place in [1.6, 0.4] {
             pipeline.synchronizer.setRate(0, time: CMTime(seconds: place, preferredTimescale: 90_000))

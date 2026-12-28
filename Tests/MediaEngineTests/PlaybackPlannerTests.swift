@@ -46,6 +46,18 @@ struct PlaybackPlannerTests {
         }
     }
 
+    @Test("Motion JPEG in an AVI, silent or with PCM sound, goes to the system's player as it is and needs no module; nothing else does (Jira EGA-225)")
+    func motionJPEG() {
+        for tracks in [[video("mjpeg")], [video("mjpeg"), audio("pcm_s16le")], [video("mjpeg"), audio("pcm_u8")]] {
+            let result = plan(tracks, in: Container(kind: .avi, formatName: "avi"))
+            #expect(result.path == .native && result.requiredProfile.isEmpty && result.blockingReason == nil)
+        }
+        for tracks in [[video("mjpeg"), audio("mp3")], [audio("pcm_s16le")]] {
+            #expect(plan(tracks, in: Container(kind: .avi, formatName: "avi"), withExtended).path != .native)
+        }
+        #expect(plan([video("mjpeg")]).blockingReason?.code == .unknownCodec, "not in Matroska: the system does not open it")
+    }
+
     @Test("HEVC range extensions: Apple when it decodes them, else the hevcSoftware module, else a missing module")
     func hevcRext() {
         let without = plan([video("hevc", profile: "Format Range Extensions", id: 4)])

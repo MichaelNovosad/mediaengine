@@ -130,6 +130,10 @@ enum PlaybackPlanner {
     }
 
     static func plan(container: Container, tracks: [Track], capabilities: DeviceCapabilities) -> PlaybackPlan {
+        if applePlaysAVI(container, tracks) {
+            let plans = tracks.map { TrackPlan(trackID: $0.id, kind: $0.kind, treatment: .passthrough, requiredProfile: []) }
+            return PlaybackPlan(path: .native, tracks: plans, requiredProfile: [], blockingReason: nil, notes: [])
+        }
         var plans: [TrackPlan] = []
         var notes: [String] = []
         for track in tracks {
@@ -198,6 +202,19 @@ enum PlaybackPlanner {
         default: "base layer"
         }
         return "Dolby Vision profile 10 video plays as its \(base) base layer: this device has no Dolby Vision decoder for AV1."
+    }
+
+    /// Motion JPEG in an AVI, silent or with plain PCM sound (the clips of old digital cameras): AVFoundation opens and plays such a file by
+    /// itself (tried on macOS 27, Jira EGA-225), the one kind of AVI it does. The engine has no Motion JPEG decoder, so it is Apple's player
+    /// or nothing: a file only, not a stream from a server (``PlaybackSession``).
+    static func applePlaysAVI(_ container: Container, _ tracks: [Track]) -> Bool {
+        container.kind == .avi && tracks.contains { $0.kind == .video } && tracks.allSatisfy { track in
+            switch track.kind {
+            case .video: track.codec.name == "mjpeg"
+            case .audio: track.codec.name.hasPrefix("pcm_")
+            case .subtitle: false
+            }
+        }
     }
 
     /// AVI, Flash video, RealMedia and ASF, and Ogg with a video track (OGM, Ogg Theora), need the extended module.

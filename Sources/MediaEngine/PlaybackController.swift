@@ -46,7 +46,8 @@ public protocol PlaybackController: AnyObject, Observable {
 
     func play()
     func pause()
-    /// Plays at another speed (0.5 to 2); the player is paused with 0.
+    /// Plays at another speed (0.5 to 2, and up to 4 for a film the system's player scans by itself: `AVPlayerItem.canPlayFastForward`); the
+    /// player is paused with 0.
     func setRate(_ rate: Float)
     /// Moves to a time; returns when the picture is there.
     func seek(to time: TimeInterval) async
@@ -167,8 +168,11 @@ public final class AVPlayerController: PlaybackController {
     @ObservationIgnored private var overlayChoice: TrackChoice?
     /// 0 while the person has paused, otherwise the speed that is playing.
     @ObservationIgnored private var wantedRate: Float = 1
-    /// The speed chosen with `setRate` (0.5 to 2), applied whenever playback starts.
+    /// The speed chosen with `setRate` (0.5 to 4), applied whenever playback starts, as far as the film goes (`playableSpeed`).
     @ObservationIgnored private var speed: Float = 1
+    /// Above 2 only where the item says that it can. A remuxed film (HLS) does not: at 3 and 4 its picture jumps from piece to piece while the
+    /// clock runs on (macOS 27.2, 2026-12-28; the app's Jira EGA-233). Asked at every start, because the item knows only once it is ready.
+    private var playableSpeed: Float { item.canPlayFastForward ? speed : min(speed, 2) }
     /// The item is the one served on the network address, for AirPlay.
     @ObservationIgnored private var servesNetwork = false
     /// AirPlay plays this film on another screen (a remuxed film, once its item is served there).
@@ -322,10 +326,10 @@ public final class AVPlayerController: PlaybackController {
         looksPastUs = 0
         stoppedByOthers = nil
         // The speed the person chose (1 unless `setRate` said otherwise), also after a pause: `wantedRate` is 0 while paused.
-        wantedRate = speed
+        wantedRate = playableSpeed
         // Plays what is loaded at once instead of first waiting until AVPlayer judges the buffer enough not to stall (for a movie on a
         // server that wait was several pieces long); with too little loaded it waits as for a stall and goes on by itself (AVPlayer.h).
-        player.playImmediately(atRate: speed)
+        player.playImmediately(atRate: wantedRate)
         state = .playing
     }
 
@@ -339,9 +343,9 @@ public final class AVPlayerController: PlaybackController {
 
     public func setRate(_ rate: Float) {
         if rate == 0 { pause(); return }
-        speed = min(max(rate, 0.5), 2)
-        player.defaultRate = speed                                  // what the system's own Play button starts with
-        if state == .playing { wantedRate = speed; player.playImmediately(atRate: speed) }
+        speed = min(max(rate, 0.5), 4)
+        player.defaultRate = playableSpeed                          // what the system's own Play button starts with
+        if state == .playing { wantedRate = playableSpeed; player.playImmediately(atRate: wantedRate) }
     }
 
     public func seek(to time: TimeInterval) async {
@@ -465,8 +469,8 @@ public final class AVPlayerController: PlaybackController {
         await next.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         currentTime = time
         if playing {
-            wantedRate = speed
-            player.playImmediately(atRate: speed)
+            wantedRate = playableSpeed
+            player.playImmediately(atRate: wantedRate)
             state = .playing
         }
         return subtitle

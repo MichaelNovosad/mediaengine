@@ -138,6 +138,11 @@ public final class PlaybackSession: @unchecked Sendable {
         for index in info.tracks.indices where info.tracks[index].language == nil {
             if let id = info.tracks[index].containerID, let language = disc.languages[id] { info.tracks[index].language = language }
         }
+        // Only the system's player can show it, and that needs the file itself (`PlaybackPlanner.applePlaysAVI`).
+        if fileURL == nil, info.container.kind == .avi, info.playbackPlan.path == .native {
+            info.playbackPlan.path = .unsupported
+            info.playbackPlan.blockingReason = UnavailableReason(code: .unknownCodec, detail: "Motion JPEG video plays only from a file on this device.", requires: nil)
+        }
         self.info = info
         // A title of several stream files has the keyframes of them all already; one file's would be taken for the whole title's.
         if !disc.entryPoints.isEmpty, !(SharedReadCache.underlying(source.byteSource) is any DiscTitleSource), let pid = info.videoTracks.first?.containerID {

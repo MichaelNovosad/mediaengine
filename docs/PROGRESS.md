@@ -166,6 +166,11 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-28 **Clips of old digital cameras, and speeds up to 4** (the app's Jira EGA-225, EGA-233). `PlaybackPlanner.applePlaysAVI`: an AVI whose video is Motion
+  JPEG, silent or with PCM sound, goes to AVPlayer as it is; `PlaybackSession` refuses it when there is no file (a server), because the engine has no
+  Motion JPEG decoder (`mjpeg` would need FFmpeg built again). `AVPlayerController.playableSpeed`: `setRate` keeps up to 4, and plays above 2 only where
+  the item says `canPlayFastForward`; a remuxed film (HLS) at 3 and 4 jumped from piece to piece. Evidence: `PlaybackPlannerTests` 23, `PlaybackControllerTests` 20
+  passed. Not checked: a device.
 - 2026-12-28 **Dialogue that can be read in a small picture, and dialogue below the picture** (the app's Jira EGA-242). Public, all additive:
   `SubtitleAppearance.leastLineHeight` (the least height of a line of dialogue as a share of the frame's height), `frame(at:size:roomBelow:)` of
   `SubtitleRenderer`, `subtitleFrame(size:roomBelow:)` of `PlaybackController`, `SubtitleFrame.roomBelow`.

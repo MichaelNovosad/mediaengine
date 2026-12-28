@@ -22,6 +22,8 @@ All notable changes. The project follows `docs/VERSIONING.md`. Dates are the day
 - Software player (extended variant): MPEG-1/2/4, WMV, Flash video, RealVideo, VP8, VP9 and AV1 (dav1d) decoded by the engine, own
   deinterlacer, soft telecine durations, pixel aspect ratio, 8 to 16-bit planar YUV shown as 8 or 10-bit buffers with colour attachments.
 - Legacy containers: AVI, FLV, RealMedia, OGM, ASF, MPEG-PS and MPEG-TS probe, plan and play.
+- An AVI with Motion JPEG and no sound or PCM sound plays through AVPlayer as it is, from a file on the device only.
+- `PlaybackController.setRate` takes speeds up to 4 for a film the system's player can scan by itself (`AVPlayerItem.canPlayFastForward`); others stay at 2.
 - `MediaInfo.isIncomplete` flags a cut-off Matroska download.
 
 ### Licences and release

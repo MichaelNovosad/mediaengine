@@ -203,6 +203,9 @@ public final class AVPlayerController: PlaybackController {
     @ObservationIgnored private var currentSubtitle: TrackChoice?
     /// An item is being replaced for AirPlay or after it.
     @ObservationIgnored private var replacingItem = false
+    /// Looks in a row at which the player did something else than this controller asked for, and when it was last stopped that way.
+    @ObservationIgnored private var looksPastUs = 0
+    @ObservationIgnored private var stoppedByOthers: ContinuousClock.Instant?
 
     init(session: PlaybackSession, item: AVPlayerItem, path: PlaybackPath) {
         self.session = session
@@ -264,13 +267,30 @@ public final class AVPlayerController: PlaybackController {
                 state = .ended
             } else if state == .loading { state = .ready }
             else if state == .playing, player.timeControlStatus == .paused, wantedRate == 0 { state = .paused }
+            followOthers()
         default: break
         }
+    }
+
+    /// The player was stopped or started past this controller: by the button of Picture in Picture or of `AVPlayerView`, by the system when the
+    /// app left the screen or a call came in. The state follows, or the film would stand still while its host says that it plays (the app's
+    /// Jira EGA-261). Believed at the third look in a row (0.3 s), so that a moment between two rates is not taken for it.
+    private func followOthers() {
+        let stopped = state == .playing && player.timeControlStatus == .paused
+        let started = (state == .paused || state == .ready) && player.timeControlStatus == .playing
+        looksPastUs = stopped || started ? looksPastUs + 1 : 0
+        guard looksPastUs >= 3 else { return }
+        looksPastUs = 0
+        stoppedByOthers = stopped ? .now : nil
+        wantedRate = stopped ? 0 : player.rate
+        state = stopped ? .paused : .playing
     }
 
     public func play() {
         guard state != .failed else { return }
         if state == .ended { Task { await seek(to: 0); play() }; return }
+        looksPastUs = 0
+        stoppedByOthers = nil
         // The speed the person chose (1 unless `setRate` said otherwise), also after a pause: `wantedRate` is 0 while paused.
         wantedRate = speed
         // Plays what is loaded at once instead of first waiting until AVPlayer judges the buffer enough not to stall (for a movie on a
@@ -281,6 +301,8 @@ public final class AVPlayerController: PlaybackController {
 
     public func pause() {
         player.pause()
+        looksPastUs = 0
+        stoppedByOthers = nil
         wantedRate = 0
         if state == .playing { state = .paused }
     }
@@ -288,6 +310,7 @@ public final class AVPlayerController: PlaybackController {
     public func setRate(_ rate: Float) {
         if rate == 0 { pause(); return }
         speed = min(max(rate, 0.5), 2)
+        player.defaultRate = speed                                  // what the system's own Play button starts with
         if state == .playing { wantedRate = speed; player.playImmediately(atRate: speed) }
     }
 
@@ -385,7 +408,8 @@ public final class AVPlayerController: PlaybackController {
     /// (the system's or the one the engine draws), for the caller to choose again once it knows who draws it.
     private func replace(with next: AVPlayerItem) async -> TrackChoice? {
         let time = currentTime
-        let playing = wantedRate > 0
+        // Stopped just now without being asked: the other screen could not reach the item, which is why it is replaced.
+        let playing = wantedRate > 0 || stoppedByOthers.map { ContinuousClock.now - $0 < .seconds(5) } ?? false
         let audio = await session.selectedChoice(of: .audio, on: item)
         let systemSubtitle = await session.selectedChoice(of: .subtitle, on: item)
         let subtitle = overlayChoice ?? systemSubtitle

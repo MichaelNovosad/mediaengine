@@ -166,6 +166,15 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-28 **What a stress test of the app found in the engine** (the app's Jira EGA-261). No public API changed, but two behaviours a host sees:
+  `AVPlayerController.state` follows a player that something else stopped or started (Picture in Picture's button, the system as the app leaves the
+  screen, a call), after 0.3 s, and the system's own Play starts at the chosen speed (`AVPlayer.defaultRate`). **Reading:** a server that sends fewer
+  bytes than asked is asked for the rest (`HTTPByteSource.fetchWhole`), and a chunk shorter than the file's length promises is a failed read
+  (`SharedReadCache`): it was kept as the end of the file in the middle of a film. **Closing:** pending reads are cancelled first and nothing waits for the
+  build queue any more (a silent server held the main thread); a host's preparation handler that keeps its session does not keep it, and its open file,
+  after `close()`; `SoftwareController.play()` after `close()` does nothing; a new sound setting waits for the piece under way without holding the main
+  thread. **Checked:** 25 tests in 5 suites (byte sources, the shared cache, jumps, closing) and 46 in 7 (both players, sound processing, the
+  remuxer), Mac, extended variant. **Not checked:** the whole suite, a device, AirPlay (an item replaced for it plays on when the player stopped just before).
 - 2026-12-23 **Chinese letters are drawn, not empty boxes** (the app's Jira EGA-250; RESEARCH 34). The system's Chinese font is in a format FreeType
   does not read, so libass drew boxes for every Chinese character and many kanji, in any font. `SystemLetters` and `OutlineFont` give it the
   letters a track uses as a font in memory, drawn by CoreText; `ASSRenderCore` hands it over before the next picture. Internal, no public change.

@@ -158,6 +158,9 @@ struct SoftwareControllerPlaybackTests {
         #expect(player.subtitleFrame(size: CGSize(width: 640, height: 360))?.images.isEmpty == true)
         try await player.deselectSubtitles()
         #expect(player.subtitleFrame(size: CGSize(width: 640, height: 360)) == nil)
+        player.close()
+        player.play()                                       // a host that was still setting the film up
+        #expect(player.state == .paused, "a closed film does not play on unseen")
     }
 
     @Test("in Picture in Picture the system draws a text subtitle, before and after it the engine; quick changes end with one of them")
@@ -304,6 +307,26 @@ struct SoftwareControllerPlaybackTests {
         #expect(player.player.rate == 0, "choosing a speed while paused does not start playing")
         player.play()
         #expect(player.player.rate == 2)
+    }
+
+    @Test("the state follows a player that something else stopped or started (Picture in Picture's button, the system), at the chosen speed")
+    func followsOthers() async throws {
+        let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
+        let player = try #require(try await session.makeController() as? AVPlayerController)
+        player.isMuted = true
+        defer { player.close() }
+        #expect(await waitUntil(10) { player.state == .ready })
+        player.setRate(0.5)
+        player.play()
+        #expect(await waitUntil(10) { player.currentTime > 0.1 && player.player.timeControlStatus == .playing })
+        player.player.pause()
+        #expect(await waitUntil(3) { player.state == .paused }, "\(player.state) at \(player.currentTime)")
+        player.player.play()
+        #expect(await waitUntil(3) { player.state == .playing }, "\(player.state) at \(player.currentTime)")
+        #expect(player.player.rate == 0.5)
+        player.pause()
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(player.state == .paused && player.player.rate == 0, "its own pause stays")
     }
 
     @Test("a file that cannot be played gives no controller")

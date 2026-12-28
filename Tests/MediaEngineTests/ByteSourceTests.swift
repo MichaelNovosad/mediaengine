@@ -83,6 +83,8 @@ final class StubServer: Sendable {
         var failureStatus = 503
         var permanentStatus: Int?
         var delay: TimeInterval = 0
+        /// The most bytes one answer has.
+        var limit = 1 << 40
     }
     let data: Data
     let supportsRange: Bool
@@ -99,7 +101,7 @@ final class StubServer: Sendable {
     typealias Reply = (status: Int, headers: [String: String], body: Data, delay: TimeInterval)
 
     func respond(to request: URLRequest, url: URL) -> Reply {
-        enum Outcome { case head, permanent(Int), failure(Int), serve(delay: TimeInterval) }
+        enum Outcome { case head, permanent(Int), failure(Int), serve(delay: TimeInterval, limit: Int) }
         let outcome = state.withLock { state -> Outcome in
             if request.httpMethod == "HEAD" { return .head }
             state.getRanges.append(request.value(forHTTPHeaderField: "Range") ?? "none")
@@ -108,22 +110,22 @@ final class StubServer: Sendable {
                 state.failuresRemaining -= 1
                 return .failure(state.failureStatus)
             }
-            return .serve(delay: state.delay)
+            return .serve(delay: state.delay, limit: state.limit)
         }
         switch outcome {
         case .head:
             return (200, ["Content-Length": "\(data.count)", "Accept-Ranges": supportsRange ? "bytes" : "none"], Data(), 0)
         case .permanent(let status), .failure(let status):
             return (status, [:], Data(), 0)
-        case .serve(let delay):
+        case .serve(let delay, let limit):
             guard supportsRange, let header = request.value(forHTTPHeaderField: "Range"), header.hasPrefix("bytes=") else {
                 return (200, ["Content-Length": "\(data.count)"], data, delay)
             }
             let parts = header.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
             let start = Int(parts[0]) ?? 0
-            let end = min(Int(parts.count > 1 ? parts[1] : "") ?? data.count - 1, data.count - 1)
+            let asked = min(Int(parts.count > 1 ? parts[1] : "") ?? data.count - 1, data.count - 1), end = min(asked, start + max(limit, 1) - 1)
             guard start < data.count else { return (416, [:], Data(), 0) }
-            let body = data[start...end]
+            let body = limit == 0 ? Data() : data[start...end]
             return (206, ["Content-Range": "bytes \(start)-\(end)/\(data.count)", "Content-Length": "\(body.count)"], Data(body), delay)
         }
     }
@@ -197,6 +199,22 @@ struct HTTPByteSourceTests {
         server.configure { $0.failuresRemaining = 2; $0.failureStatus = 503 }
         let bytes = try await onThread { try readAll(source, at: 10, count: 100) }
         #expect(bytes == Array(payload[10..<110]))
+    }
+
+    @Test("a server that answers with fewer bytes than asked for is asked for the rest; none at all is an error, not the end of the file")
+    func shortAnswers() async throws {
+        let server = StubServer(data: payload)
+        let source = try await open(server)
+        server.configure { $0.limit = 10_000 }
+        let bytes = try await onThread { try readAll(source, at: 65_000, count: 66_500) }
+        #expect(bytes == Array(payload[65_000..<131_500]))
+
+        let silent = StubServer(data: payload)
+        let nothing = try await open(silent)
+        silent.configure { $0.limit = 0 }
+        await #expect(throws: MediaError.self) { _ = try await onThread { try readAll(nothing, at: 200_000, count: 100) } }
+        silent.configure { $0.limit = 1 << 40 }
+        #expect(try await onThread { try readAll(nothing, at: 200_000, count: 100) } == Array(payload[200_000..<200_100]), "nothing wrong was kept")
     }
 
     @Test("reports permanent errors as network errors")

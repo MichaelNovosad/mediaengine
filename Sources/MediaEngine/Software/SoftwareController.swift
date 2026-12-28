@@ -273,6 +273,7 @@ public final class SoftwareController: PlaybackController {
     // MARK: PlaybackController
 
     public func play() {
+        guard !closed else { return }                       // a host that was still setting the film up when it closed
         switch state {
         case .ready, .paused:
             // During a jump the clocks wait for it; it starts them when its picture and sound are there.

@@ -122,6 +122,28 @@ struct SharedReadCacheTests {
         #expect(cache.keptBytes <= 1 << 20)
     }
 
+    @Test("a source that stops in the middle of the file is a failed read, and the next read gets the bytes")
+    func endsEarly() throws {
+        final class Fading: ByteSource {
+            let base: DataByteSource
+            let ends = Mutex<Int64?>(nil)
+            init(_ data: Data) { base = DataByteSource(data) }
+            var length: Int64? { base.length }
+            func read(at offset: Int64, into buffer: UnsafeMutableRawBufferPointer) throws -> Int {
+                guard let end = ends.withLock({ $0 }) else { return try base.read(at: offset, into: buffer) }
+                guard offset < end else { return 0 }
+                return try base.read(at: offset, into: UnsafeMutableRawBufferPointer(rebasing: buffer[..<min(buffer.count, Int(end - offset))]))
+            }
+        }
+        let data = pattern(1 << 20), source = Fading(data)
+        let cache = SharedReadCache(source: source, chunkSize: 256 << 10, sharedBudget: 4 << 20, soloBudget: 4 << 20)
+        source.ends.withLock { $0 = 300 << 10 }
+        #expect(throws: MediaError.self) { try readAll(cache, at: 256 << 10, count: 1000, reader: nil) }
+        source.ends.withLock { $0 = nil }
+        #expect(try readAll(cache, at: 256 << 10, count: 200 << 10, reader: nil) == data[(256 << 10)..<(456 << 10)])
+        #expect(try readAll(cache, at: Int64(data.count) - 10, count: 100, reader: nil) == data.suffix(10), "the file's own end stays one")
+    }
+
     @Test("readers that miss the same chunk at once fetch it once")
     func sameChunkOnce() async throws {
         let data = pattern(1 << 20)

@@ -46,7 +46,7 @@ extension PlaybackSession {
         }
         let playing = await selectedChoice(of: .audio, on: item)
         let slot: Int? = processing ? ((state.withLock { $0.soundCopySlot } ?? -1) + 1) % RemuxSession.soundCopySlots : nil
-        if let slot { remux.forgetCopies(slot: slot) }
+        if let slot { await remux.forgetCopies(slot: slot) }
         state.withLock { $0.soundCopySlot = slot }
         remux.setDefaultCopySlot(slot)
         if let playing { try await select(playing, on: item) }

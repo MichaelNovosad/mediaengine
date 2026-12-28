@@ -267,10 +267,12 @@ public final class PlaybackSession: @unchecked Sendable {
     public func close() {
         let (server, remux, folders, preview) = state.withLock { state -> (LoopbackServer?, RemuxSession?, [URL], PreviewMaker?) in
             state.isClosed = true
+            state.preparation = nil                 // a host's handler that keeps this session would keep it, and its file, for good
             defer { state.server = nil; state.remux = nil; state.scopedFolders = []; state.preview = nil }
             return (state.server, state.remux, state.scopedFolders, state.preview)
         }
         cancellation.cancel()
+        source.byteSource.cancelPendingReads()               // before anything waits for one
         server?.stop()
         remux?.close()
         preview?.close()

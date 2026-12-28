@@ -529,12 +529,16 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
     }
 
     /// Forgets every fragment built for the copies at `slot`: the processor's settings changed, and the player is about to switch to
-    /// them. On the build queue, after a conversion under way, so that nothing made with the old settings stays.
-    func forgetCopies(slot: Int) {
+    /// them. On the build queue, after a conversion under way, so that nothing made with the old settings stays; waited for without holding the
+    /// caller's thread, as the piece under way may wait for a server.
+    func forgetCopies(slot: Int) async {
         let ids = Set(copies.values.compactMap { $0.indices.contains(slot) ? $0[slot] : nil })
         guard !ids.isEmpty else { return }
-        queue.sync { [self] in
-            fragments.withLock { $0.removeAll { ids.contains($0.stream) } }
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                fragments.withLock { $0.removeAll { ids.contains($0.stream) } }
+                continuation.resume()
+            }
         }
     }
 
@@ -610,9 +614,11 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
     /// Media timescale of a served stream.
     func timescale(_ stream: Int) -> Int32 { outputs[stream]?.initSegment.timescale ?? 1 }
 
+    /// Returns at once: a piece being read from a server that does not answer held the main thread until the read gave up.
     func close() {
         cancellation.cancel()
-        queue.sync {
+        fragments.withLock { $0.removeAll() }
+        queue.async { [self] in
             fragments.withLock { $0.removeAll() }
             pendingTranscodes.removeAll()
             pendingBytes = 0

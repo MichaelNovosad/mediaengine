@@ -176,14 +176,14 @@ struct SoundProcessorTests {
 
         // The person changes the setting: the next copy, forgotten and built again, has it; the original never changes.
         gain.gain.withLock { $0 = 0.25 }
-        remux.forgetCopies(slot: 1)
+        await remux.forgetCopies(slot: 1)
         let quieter = try await peak(of: remux, track: second)
         #expect(abs(Double(quieter) - Double(original) * 0.25) <= Double(original) * 0.03, "a quarter: \(quieter) of \(original)")
         let originalAgain = try await peak(of: remux, track: aac)
         let firstAgain = try await peak(of: remux, track: first)
         #expect(originalAgain == original, "the original as the file has it")
         #expect(firstAgain == same, "the other copy keeps what it was built with until it is forgotten")
-        remux.forgetCopies(slot: 0)
+        await remux.forgetCopies(slot: 0)
         let firstNow = try await peak(of: remux, track: first)
         #expect(abs(firstNow - quieter) <= quieter / 50)
 

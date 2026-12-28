@@ -169,7 +169,7 @@ public final class HTTPByteSource: ByteSource {
         var attempt = 0
         while true {
             do {
-                let data = try fetchOnce(offset..<end, epoch: epoch)
+                let data = try fetchWhole(offset..<end, epoch: epoch)
                 let count = min(data.count, buffer.count)
                 data.withUnsafeBytes { base.copyMemory(from: $0.baseAddress!, byteCount: count) }
                 return count
@@ -245,7 +245,7 @@ public final class HTTPByteSource: ByteSource {
         var attempt = 0
         while true {
             do {
-                return try fetchOnce(start..<end, epoch: epoch)
+                return try fetchWhole(start..<end, epoch: epoch)
             } catch let retry as Retryable {
                 attempt += 1
                 if attempt >= maxAttempts { throw MediaError.network(detail: retry.detail) }
@@ -256,6 +256,18 @@ public final class HTTPByteSource: ByteSource {
 
     private final class Outcome: Sendable {
         let value = Mutex<(Data?, URLResponse?, (any Error)?)>((nil, nil, nil))
+    }
+
+    /// All bytes of `range`. A server may answer with fewer than it was asked for (a proxy with a limit of its own, a connection that ended
+    /// early), and a short chunk kept as whole read as the end of the file in the middle of a movie.
+    private func fetchWhole(_ range: Range<Int64>, epoch: Int) throws -> Data {
+        var data = try fetchOnce(range, epoch: epoch)
+        while length != nil, data.count < range.count {
+            let rest = data.isEmpty ? Data() : try fetchOnce(range.lowerBound + Int64(data.count)..<range.upperBound, epoch: epoch)
+            if rest.isEmpty { throw Retryable(detail: "the server sent \(data.count) of \(range.count) bytes") }
+            data.append(rest)
+        }
+        return data
     }
 
     private func fetchOnce(_ range: Range<Int64>, epoch: Int) throws -> Data {

@@ -197,7 +197,10 @@ final class SharedReadCache: ByteSource, @unchecked Sendable {
                 filled += read
             }
         }
-        if filled < size { data.removeSubrange(filled..<size) }
+        guard filled < size else { return data }
+        // Fewer bytes than the file's length promises is a failed read. Kept as a chunk, it was the end of the file for every reader after it.
+        guard source.length == nil else { throw MediaError.network(detail: "the source ended \(size - filled) bytes early") }
+        data.removeSubrange(filled..<size)
         return data
     }
 

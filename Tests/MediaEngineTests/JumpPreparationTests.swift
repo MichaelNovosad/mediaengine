@@ -63,4 +63,34 @@ struct JumpPreparationTests {
         #expect(await waitUntil(10) { session.isBuilt(stream: video, segment: newer) })
         #expect(!session.isBuilt(stream: video, segment: older), "the older place stopped when the newer one came")
     }
+
+    @Test("closing does not wait for a read that hangs")
+    func closesWhileReading() async throws {
+        let info = try await Fixture.probe("fixture-subs-long")
+        let source = SlowWhenAsked(try Fixture.data("fixture-subs-long"))
+        let session = try RemuxSession(source: source, info: info, cancellation: CancellationFlag())
+        source.delay.withLock { $0 = 3 }                            // a server that answers no more
+        let before = source.readCount
+        session.prepare(at: session.plan.segments[session.plan.segments.count - 1].start + 0.1)
+        #expect(await waitUntil(5) { source.readCount > before }, "the read is under way")
+        let began = ContinuousClock.now
+        session.close()
+        #expect(ContinuousClock.now - began < .seconds(1))
+        source.delay.withLock { $0 = 0 }
+    }
+}
+
+@Suite("A closed session")
+struct ClosedSessionTests {
+    @Test("a host's handler that keeps the session does not keep it after close")
+    func letsGo() async throws {
+        weak var left: PlaybackSession?
+        do {
+            let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
+            left = session
+            session.observePreparation { _ in _ = session.info }
+            session.close()
+        }
+        #expect(await waitUntil(5) { left == nil })
+    }
 }

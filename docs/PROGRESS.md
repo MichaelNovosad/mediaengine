@@ -166,6 +166,9 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-28 **The pauses between tries at a server last as long as they say** (the app's Jira EGA-261). `HTTPByteSource.pause` counted steps of 50 ms; in
+  a process of background priority each step took several times longer, so a film whose server failed was given up after 20 s to a minute instead of
+  4 to 8 s. It now ends at a time. Checked: the 11 tests of the network byte sources; the app's `TroubledServerTests`.
 - 2026-12-28 **Quick jumps in the engine's own player no longer crash** (the app's Jira EGA-261; four crash reports from two of three tries with four
   quick presses of a skip button). `SoftwareVideoPipeline`'s starts, stops and close take turns now (`inTurn`), and a start that a newer call
   overtook does nothing: before, a second jump moved the reader and emptied the decoder under the feeding task of the first.

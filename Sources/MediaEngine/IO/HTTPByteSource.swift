@@ -328,14 +328,15 @@ public final class HTTPByteSource: ByteSource {
         }
     }
 
-    /// Sleeps in small steps so cancellation is noticed quickly.
+    /// Sleeps in small steps so cancellation is noticed quickly, until a time and not for a number of steps: in a process of background
+    /// priority the system makes every step several times longer, and the 4 s of three pauses took 20 (the app's Jira EGA-261).
     private func pause(seconds: Double, epoch: Int) throws {
-        var remaining = seconds
-        while remaining > 0 {
+        let end = ContinuousClock.now + .seconds(seconds)
+        while true {
             if state.withLock({ $0.epoch }) != epoch { throw MediaError.cancelled }
-            let step = min(remaining, 0.05)
-            Thread.sleep(forTimeInterval: step)
-            remaining -= step
+            let remaining = (end - ContinuousClock.now) / .seconds(1)
+            guard remaining > 0 else { return }
+            Thread.sleep(forTimeInterval: min(remaining, 0.05))
         }
     }
 }

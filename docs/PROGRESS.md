@@ -166,6 +166,10 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-28 **A film can play backwards where the system's player can** (the app's Jira EGA-137). `AVPlayerController.setRate` below 0 plays backwards when the
+  item says `canPlayReverse`; any other film, and `SoftwareController`, plays forward at that speed. A pause and a jump keep the direction. The system posts "played to
+  the end" at the start too: the engine pauses there and does not say `.ended`. Play at the film's end with a speed below 0 starts from the end. Evidence:
+  `PlaybackControllerTests` 22, `PlaybackPlannerTests` 23 passed; exported as `extended-plus`. Not checked: a device, AirPlay, Picture in Picture.
 - 2026-12-28 **Clips of old digital cameras, and speeds up to 4** (the app's Jira EGA-225, EGA-233). `PlaybackPlanner.applePlaysAVI`: an AVI whose video is Motion
   JPEG, silent or with PCM sound, goes to AVPlayer as it is; `PlaybackSession` refuses it when there is no file (a server), because the engine has no
   Motion JPEG decoder (`mjpeg` would need FFmpeg built again). `AVPlayerController.playableSpeed`: `setRate` keeps up to 4, and plays above 2 only where

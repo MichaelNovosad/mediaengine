@@ -127,7 +127,7 @@ extension SoundPrint {
     /// The longest stretch that two films share inside the two windows, at any offset: fingerprints whose bits differ by less than 30 % over
     /// 2 s, stretches on one offset joined across gaps of up to 4 s (a held note, a moment of silence), at least `minimum` long. Unknown frames
     /// count as unrelated. `nil` when they share nothing that long. Measured on real episodes: openings and endings found to about a second
-    /// (the app's `docs/PLAN_2026-12-22_SKIP_DETECTION.md`). Takes a fraction of a second for two windows of eight minutes; call it off the
+    /// (the app's Jira EGA-197). Takes a fraction of a second for two windows of eight minutes; call it off the
     /// main thread.
     public static func longestShared(_ a: SoundPrint, _ aWindow: Range<TimeInterval>, _ b: SoundPrint, _ bWindow: Range<TimeInterval>,
                                      minimum: TimeInterval = 15) -> SoundMatch? {

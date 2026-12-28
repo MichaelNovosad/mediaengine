@@ -407,6 +407,56 @@ struct SoftwareControllerPlaybackTests {
         #expect(player.player.rate == 2)
     }
 
+    @Test("a film the system's player can reverse plays backwards at the chosen speed: a pause and a jump keep it, its start pauses it (the app's EGA-137)")
+    func backwards() async throws {
+        let session = try await PlaybackSession(url: Fixture.root.appendingPathComponent("Fixtures/fixture-native.mp4"))
+        let player = try #require(try await session.makeController() as? AVPlayerController)
+        player.isMuted = true
+        defer { player.close() }
+        #expect(await waitUntil(10) { player.state == .ready && player.item.canPlayReverse })
+        let end = try #require(player.duration)
+        player.play()
+        #expect(await waitUntil(15) { player.state == .ended }, "\(player.state) at \(player.currentTime)")
+        player.setRate(-1)
+        #expect(player.state == .ended && player.player.rate == 0, "choosing a direction does not start playing")
+        player.play()
+        #expect(player.player.rate == -1)
+        #expect(await waitUntil(5) { player.currentTime < end - 0.5 }, "from the end back: \(player.currentTime)")
+        #expect(player.state == .playing && player.rate < 0)
+        player.pause()
+        #expect(player.state == .paused)
+        await player.seek(to: end - 0.5)
+        player.play()
+        #expect(player.player.rate == -1, "kept over a pause and a jump")
+        await player.seek(to: end - 1)
+        #expect(player.state == .playing && player.player.rate == -1, "a jump while it plays goes on backwards")
+        player.setRate(-0.5)
+        #expect(player.player.rate == -0.5)
+        player.setRate(-2)
+        #expect(player.player.rate == -2)
+        #expect(await waitUntil(10) { player.state == .paused }, "\(player.state) at \(player.currentTime)")
+        #expect(player.currentTime <= 0.1, "paused at the start, not ended: \(player.currentTime)")
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(player.state == .paused && player.player.rate == 0)
+        player.play()
+        #expect(await waitUntil(3) { player.state == .paused }, "nothing is before the start: \(player.state)")
+        player.setRate(1)
+        player.play()
+        #expect(await waitUntil(5) { player.currentTime > 0.3 })
+    }
+
+    @Test("a film that can't be reversed plays forward when asked to go backwards", .timeLimit(.minutes(1)))
+    func noBackwards() async throws {
+        let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
+        let player = try #require(try await session.makeController() as? AVPlayerController)
+        player.isMuted = true
+        defer { player.close() }
+        #expect(await waitUntil(10) { player.state == .ready })
+        player.setRate(-1.5)
+        player.play()
+        #expect(player.player.rate == 1.5)
+    }
+
     @Test("the state follows a player that something else stopped or started (Picture in Picture's button, the system), at the chosen speed")
     func followsOthers() async throws {
         let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))

@@ -589,7 +589,7 @@ Lost in Translation (`BDMV/STREAM/00010.m2ts` on the owner's share: VC-1 Advance
   the target (at most 8 tries): 17 to 42 video packets, jumps of 2.1 to 3.1 s (Lost in Translation, The Neverending Story in Matroska),
   and 2.3 to 2.9 s in Labyrinth through AVPlayer. What is left of a jump is mostly the sound piece (1.7 to 2.2 s): the software path reads
   the file twice, once for the picture and once in the remuxer for the sound; at 5.2 MB/s that is more than the owner's router gives
-  (3 to 8 MB/s). One reading for both would be the direct player (the app's `docs/OWN_PLAYER.md`).
+  (3 to 8 MB/s). One reading for both would be the direct player (a plan of the app that was set aside; in the app's git, `docs/OWN_PLAYER.md`).
 - **Clock during a jump.** `SoftwareController.tick` went on during a jump that waited for its sound; the sound rejoin of the same day
   took the paused sound player for one that stopped by itself and started both clocks from the old place, so after a 53 s wait the
   picture clock stood 54 s past the target and every picture was dropped. The tick now leaves the clocks alone while a jump is under way;
@@ -622,7 +622,7 @@ AVPlayer from the remuxer's sound-only HLS stream): "sound sometimes jumps, stuc
 - **What is left.** Right after a jump into a part never read (and at the start), the sound still dropped out three or four times in
   the first 15 to 20 s while the picture went on: both readers (the picture's and the remuxer's) fetch the same bytes, about 10 MB/s
   for this 5.2 MB/s stream, which is what the owner's router gives at best; once the remuxer is ahead, macOS's cache serves the picture
-  reader and the sound stays in step. One reading for both is the direct player (the app's `docs/OWN_PLAYER.md`). On the AVPlayer path
+  reader and the sound stays in step. One reading for both is the direct player (a plan of the app that was set aside; in the app's git, `docs/OWN_PLAYER.md`). On the AVPlayer path
   (Labyrinth), a sound switch still stops the whole film about 0.8 to 0.9 s: AVPlayer's own wait, also with `playImmediately` right
   after the switch (tried, no change, removed).
 

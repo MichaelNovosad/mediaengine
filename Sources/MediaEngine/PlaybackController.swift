@@ -39,7 +39,7 @@ public protocol PlaybackController: AnyObject, Observable {
     /// Seconds into the film (updated ten times a second while playing).
     var currentTime: TimeInterval { get }
     var duration: TimeInterval? { get }
-    /// 0 while paused, otherwise the playback speed.
+    /// 0 while paused, otherwise the playback speed; below 0 while the film plays backwards.
     var rate: Float { get }
     /// Silences the sound without pausing (a mute button). Observable; applies at once.
     var isMuted: Bool { get set }
@@ -47,7 +47,8 @@ public protocol PlaybackController: AnyObject, Observable {
     func play()
     func pause()
     /// Plays at another speed (0.5 to 2, and up to 4 for a film the system's player scans by itself: `AVPlayerItem.canPlayFastForward`); the
-    /// player is paused with 0.
+    /// player is paused with 0. Below 0 the film plays backwards, where the system's player can (`AVPlayerItem.canPlayReverse`; any other film
+    /// plays forward at that speed), and is paused when it reaches its start.
     func setRate(_ rate: Float)
     /// Moves to a time; returns when the picture is there.
     func seek(to time: TimeInterval) async
@@ -168,11 +169,17 @@ public final class AVPlayerController: PlaybackController {
     @ObservationIgnored private var overlayChoice: TrackChoice?
     /// 0 while the person has paused, otherwise the speed that is playing.
     @ObservationIgnored private var wantedRate: Float = 1
-    /// The speed chosen with `setRate` (0.5 to 4), applied whenever playback starts, as far as the film goes (`playableSpeed`).
+    /// The speed chosen with `setRate` (0.5 to 4, below 0 backwards), applied whenever playback starts, as far as the film goes (`playableSpeed`).
     @ObservationIgnored private var speed: Float = 1
     /// Above 2 only where the item says that it can. A remuxed film (HLS) does not: at 3 and 4 its picture jumps from piece to piece while the
     /// clock runs on (macOS 27.2, 2026-12-28; the app's Jira EGA-233). Asked at every start, because the item knows only once it is ready.
-    private var playableSpeed: Float { item.canPlayFastForward ? speed : min(speed, 2) }
+    /// Backwards only where the item says that it can: a remuxed film's picture stands still or stutters (the app's Jira EGA-137).
+    private var playableSpeed: Float {
+        if speed < 0, item.canPlayReverse {
+            return (speed < -1 && !item.canPlayFastReverse) || (speed > -1 && !item.canPlaySlowReverse) ? -1 : speed
+        }
+        return item.canPlayFastForward ? abs(speed) : min(abs(speed), 2)
+    }
     /// The item is the one served on the network address, for AirPlay.
     @ObservationIgnored private var servesNetwork = false
     /// AirPlay plays this film on another screen (a remuxed film, once its item is served there).
@@ -252,6 +259,8 @@ public final class AVPlayerController: PlaybackController {
         endWatcher = Task { @MainActor [weak self, item] in
             for await _ in NotificationCenter.default.notifications(named: AVPlayerItem.didPlayToEndTimeNotification, object: item) {
                 guard let self, self.state != .failed else { continue }
+                // Backwards, the same word means the film's start.
+                if self.wantedRate < 0 { self.stopAtTheStart(); continue }
                 self.currentTime = max(item.currentTime().seconds.isFinite ? item.currentTime().seconds : self.currentTime, 0)
                 self.state = .ended
             }
@@ -279,6 +288,7 @@ public final class AVPlayerController: PlaybackController {
         case .failed:
             if state != .failed { error = MediaError.engine(detail: item.error.map { "\($0)" } ?? "the player failed"); state = .failed }
         case .readyToPlay:
+            stopAtTheStart()
             let finished = (duration.map { currentTime >= $0 - 0.1 } ?? false) && player.rate == 0 && state != .ready
             if finished || (state == .playing && player.rate == 0 && item.duration.isNumeric && item.currentTime() >= item.duration - CMTime(value: 1, timescale: 10)) {
                 state = .ended
@@ -290,11 +300,17 @@ public final class AVPlayerController: PlaybackController {
         }
     }
 
+    /// The film played backwards to its start: it is paused there, not ended.
+    private func stopAtTheStart() {
+        guard state == .playing, wantedRate < 0, player.rate == 0, item.currentTime().seconds <= 0.1 else { return }
+        pause()
+    }
+
     /// An unfinished download is over where its data end. AVPlayer does not say so: it stands still and waits for pictures the file never had,
     /// for as long as the file says it lasts (the app's Jira EGA-261). At rest counts within two seconds of that place, after a second of it:
     /// just after a jump the player rests for a moment too.
     private func endWithTheData() {
-        guard state == .playing, let end = session.dataEnd, currentTime >= end - 2 else { looksAtTheEnd = 0; return }
+        guard state == .playing, wantedRate >= 0, let end = session.dataEnd, currentTime >= end - 2 else { looksAtTheEnd = 0; return }
         looksAtTheEnd = player.timeControlStatus == .playing && currentTime < end - 0.05 ? 0 : looksAtTheEnd + 1
         guard looksAtTheEnd >= 10 || currentTime >= end - 0.02 else { return }
         looksAtTheEnd = 0
@@ -322,7 +338,8 @@ public final class AVPlayerController: PlaybackController {
 
     public func play() {
         guard state != .failed else { return }
-        if state == .ended { Task { await seek(to: 0); play() }; return }
+        // Backwards, the end is where it starts from.
+        if state == .ended, playableSpeed > 0 { Task { await seek(to: 0); play() }; return }
         looksPastUs = 0
         stoppedByOthers = nil
         // The speed the person chose (1 unless `setRate` said otherwise), also after a pause: `wantedRate` is 0 while paused.
@@ -343,7 +360,8 @@ public final class AVPlayerController: PlaybackController {
 
     public func setRate(_ rate: Float) {
         if rate == 0 { pause(); return }
-        speed = min(max(rate, 0.5), 4)
+        let size = min(max(abs(rate), 0.5), 4)
+        speed = rate < 0 ? -size : size
         player.defaultRate = playableSpeed                          // what the system's own Play button starts with
         if state == .playing { wantedRate = playableSpeed; player.playImmediately(atRate: wantedRate) }
     }
@@ -364,7 +382,7 @@ public final class AVPlayerController: PlaybackController {
         currentTime = target
         if state == .ended { state = .paused }
         // After a jump too: the picture goes on as soon as the first piece there has arrived.
-        if state == .playing, wantedRate > 0 { player.playImmediately(atRate: wantedRate) }
+        if state == .playing, wantedRate != 0 { player.playImmediately(atRate: wantedRate) }
     }
 
     public var audioChoices: [TrackChoice] { session.audioChoices }
@@ -453,7 +471,7 @@ public final class AVPlayerController: PlaybackController {
     private func replace(with next: AVPlayerItem) async -> TrackChoice? {
         let time = currentTime
         // Stopped just now without being asked: the other screen could not reach the item, which is why it is replaced.
-        let playing = wantedRate > 0 || stoppedByOthers.map { ContinuousClock.now - $0 < .seconds(5) } ?? false
+        let playing = wantedRate != 0 || stoppedByOthers.map { ContinuousClock.now - $0 < .seconds(5) } ?? false
         let audio = await session.selectedChoice(of: .audio, on: item)
         let systemSubtitle = await session.selectedChoice(of: .subtitle, on: item)
         let subtitle = overlayChoice ?? systemSubtitle

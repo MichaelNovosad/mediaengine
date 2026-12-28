@@ -298,7 +298,7 @@ public final class SoftwareController: PlaybackController {
 
     public func setRate(_ newRate: Float) {
         if newRate == 0 { pause(); return }
-        wantedRate = min(max(newRate, 0.5), 2)
+        wantedRate = min(max(abs(newRate), 0.5), 2)                // its decoders only go forward
         if state == .playing, !seeking { startClocks() }
     }
 

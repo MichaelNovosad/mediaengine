@@ -42,6 +42,25 @@ struct SoftwareControllerPlaybackTests {
         #expect(zip(seen, seen.dropFirst()).allSatisfy { $1 > $0 })
     }
 
+    @Test("a skip button pressed quickly while the film plays: it goes on from the last place, picture and sound (the app's EGA-261)",
+          .enabled(if: isExtendedBuild))
+    func quickJumps() async throws {
+        let player = try await controller("fixture-mpeg2")
+        defer { player.close() }
+        player.play()
+        for last in [1.2, 0.3, 0.9, 0.2] {
+            let jumps = [2.0, 0.6, 1.5, last].map { place in Task { await player.seek(to: place) } }
+            for jump in jumps { await jump.value }
+            #expect(player.state == .playing)
+            #expect(await waitUntil(5) { player.currentTime > last + 0.1 })
+            #expect(player.currentTime < last + 1.5 || testPatience > 1, "asked for \(last), at \(player.currentTime)")
+            if let lead = player.soundLead { #expect(abs(lead) < 0.3, "the sound is \(lead) s ahead of the picture") }
+        }
+        player.close()
+        await player.seek(to: 1)                                // after the close: nothing starts again
+        #expect(player.state == .paused)
+    }
+
     /// VP8, VP9 and AV1 streams of the codec projects, in the formats the converter shows (8 and 10 bit, 4:2:0 and 4:4:4, film
     /// grain, a size change in the middle). Needs `scripts/fetch-conformance.sh`.
     @Test("VP8, VP9 and AV1 vectors play to the end through the software path, picture by picture",

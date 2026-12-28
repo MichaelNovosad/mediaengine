@@ -93,6 +93,8 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
     private let endHandler = Mutex<(@Sendable () -> Void)?>(nil)
     private let failureHandler = Mutex<(@Sendable (MediaError) -> Void)?>(nil)
     private let task = Mutex<Task<Void, Never>?>(nil)
+    /// Starts, stops and the close, one after the other: how many were asked for, and the newest one.
+    private let turns = Mutex<(count: Int, newest: Task<Void, Never>?)>((0, nil))
     /// The pictures given to the layer that are on the screen or still to come, oldest first (the layer holds the same ones).
     private let handed = Mutex<[DecodedFrame]>([])
     /// A read that fails (a server that dropped out) is tried again this many times in a row, after `retryWait` each, from just
@@ -160,9 +162,34 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
     func onFailure(_ handler: (@Sendable (MediaError) -> Void)?) { failureHandler.withLock { $0 = handler } }
 
     /// Starts feeding at `time`: decoding begins at the keyframe before it, pictures from `time` on are shown (the first
-    /// one at once, so a paused player shows the picture it was moved to). Whatever was queued is thrown away first.
+    /// one at once, so a paused player shows the picture it was moved to). Whatever was queued is thrown away first. A start that a newer
+    /// call overtook while it waited does nothing.
     func start(at time: Double) async {
-        await stop()
+        await inTurn { [self] isNewest in
+            await endFeeding()
+            if isNewest() { await beginFeeding(at: time) }
+        }
+    }
+
+    /// Runs `work` when the starts and stops asked for before it are done. Jumps quicker than one start takes (four presses of a skip button)
+    /// moved the reader and emptied the decoder while the feeding task of the jump before used both: the app crashed in FFmpeg (the app's
+    /// Jira EGA-261).
+    private func inTurn(_ work: @escaping @Sendable (_ isNewest: @Sendable () -> Bool) async -> Void) async {
+        let turn = turns.withLock { turns in
+            turns.count += 1
+            let number = turns.count, before = turns.newest
+            let turn = Task.detached(priority: .userInitiated) { [self] in
+                await before?.value
+                await work { self.turns.withLock { $0.count == number } }
+            }
+            turns.newest = turn
+            return turn
+        }
+        task.withLock { $0 }?.cancel()                          // what feeds now is over in any case
+        await turn.value
+    }
+
+    private func beginFeeding(at time: Double) async {
         handed.withLock { $0 = [] }
         await sink.flush(removingDisplayedImage: false)
         let discardBefore = max(time, 0)
@@ -186,7 +213,9 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
     }
 
     /// Stops feeding and waits until the feeding task has ended.
-    func stop() async {
+    func stop() async { await inTurn { [self] _ in await endFeeding() } }
+
+    private func endFeeding() async {
         let running = task.withLock { current -> Task<Void, Never>? in defer { current = nil }; return current }
         running?.cancel()
         await running?.value
@@ -194,10 +223,12 @@ final class SoftwareVideoPipeline: @unchecked Sendable {
 
     /// Stops and forgets what was queued; used before the owner of the pipeline lets it go.
     func close() async {
-        await stop()
-        handed.withLock { $0 = [] }
-        await sink.flush(removingDisplayedImage: true)
-        enhancer.end()
+        await inTurn { [self] _ in
+            await endFeeding()
+            handed.withLock { $0 = [] }
+            await sink.flush(removingDisplayedImage: true)
+            enhancer.end()
+        }
     }
 
     // MARK: The feeding task

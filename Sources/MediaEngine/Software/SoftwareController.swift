@@ -332,7 +332,7 @@ public final class SoftwareController: PlaybackController {
     }
 
     public func seek(to time: TimeInterval) async {
-        guard state != .failed, state != .loading else { return }
+        guard state != .failed, state != .loading, !closed else { return }
         let target = min(max(time, 0), duration ?? .greatestFiniteMagnitude)
         // A jump made while another one waits keeps the first one's wish to play.
         let wasPlaying = state == .playing || (seeking && wantsToPlayAfterSeek)
@@ -347,6 +347,7 @@ public final class SoftwareController: PlaybackController {
         currentTime = target
         pipeline.synchronizer.setRate(0, time: CMTime(seconds: target, preferredTimescale: 90_000))
         if !isPictureSuspended { await pipeline.start(at: target) }
+        guard generation == seekGeneration, !closed else { return }              // a later jump took over: the sound goes where that one goes
         if let audio { await audio.player.seek(to: CMTime(seconds: target, preferredTimescale: 90_000), toleranceBefore: .zero, toleranceAfter: .zero) }
         guard generation == seekGeneration, !closed else { return }              // a later jump took over
         seeking = false

@@ -72,6 +72,36 @@ struct SoftwarePipelineTests {
         #expect(pipeline.displayedFrame() == nil)
     }
 
+    @Test("jumps quicker than one takes, and a stop among them: one after the other, and the pictures come from the last place (the app's EGA-261)",
+          .enabled(if: isExtendedBuild), arguments: ["fixture-mpeg2", "fixture-avi-xvid"])
+    func quickJumps(name: String) async throws {
+        let (pipeline, _, _) = try await pipeline(name)
+        // Where one jump alone gets to: in a program stream a short jump can come out at the next key picture.
+        var alone: [Double: Double] = [:]
+        for place in [1.6, 0.4] {
+            pipeline.synchronizer.setRate(0, time: CMTime(seconds: place, preferredTimescale: 90_000))
+            await pipeline.start(at: place)
+            #expect(await waitUntil(15) { pipeline.displayedFrame() != nil })
+            alone[place] = try #require(pipeline.displayedFrame()).time
+        }
+        for round in 0..<12 {
+            let last = round.isMultiple(of: 2) ? 1.6 : 0.4
+            pipeline.synchronizer.setRate(0, time: CMTime(seconds: last, preferredTimescale: 90_000))
+            await withTaskGroup { group in
+                // Each asked for before the one before it is done; the pause between them moves from round to round.
+                for place in [2.2, 0.1, 1.1, nil, last] {
+                    group.addTask { if let place { await pipeline.start(at: place) } else { await pipeline.stop() } }
+                    try? await Task.sleep(for: .microseconds(300 * round + 100))
+                }
+            }
+            #expect(await waitUntil(15) { pipeline.displayedFrame() != nil })
+            let shown = try #require(pipeline.displayedFrame())
+            #expect(shown.time == alone[last], "round \(round): asked for \(last), shown \(shown.time)")
+        }
+        await pipeline.close()
+        #expect(pipeline.displayedFrame() == nil)
+    }
+
     @Test("Enhanced Quality: every picture the scaler takes is shown larger, and the film still plays to its end",
           .enabled(if: isExtendedBuild && PictureEnhancer.scale(width: 320, height: 240) != nil))
     func enhanced() async throws {

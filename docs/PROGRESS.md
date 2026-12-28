@@ -166,6 +166,13 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-28 **Quick jumps in the engine's own player no longer crash** (the app's Jira EGA-261; four crash reports from two of three tries with four
+  quick presses of a skip button). `SoftwareVideoPipeline`'s starts, stops and close take turns now (`inTurn`), and a start that a newer call
+  overtook does nothing: before, a second jump moved the reader and emptied the decoder under the feeding task of the first.
+  `SoftwareController.seek` leaves the sound where the newest jump puts it, and does nothing after `close()`. **Checked:** 12 rounds of five
+  overlapping calls on two formats, and quick jumps while a film plays with its sound, among 27 tests in 5 suites (Mac, extended). **Known, not
+  changed:** in an MPEG program stream a jump of less than 20 s can come out at the next key picture (0.33 s late in the 3-second fixture;
+  FFmpeg's own search). **Not checked:** a device.
 - 2026-12-28 **What a stress test of the app found in the engine** (the app's Jira EGA-261). No public API changed, but two behaviours a host sees:
   `AVPlayerController.state` follows a player that something else stopped or started (Picture in Picture's button, the system as the app leaves the
   screen, a call), after 0.3 s, and the system's own Play starts at the chosen speed (`AVPlayer.defaultRate`). **Reading:** a server that sends fewer

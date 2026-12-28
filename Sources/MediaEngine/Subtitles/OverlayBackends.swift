@@ -7,6 +7,8 @@ struct OverlayEvent: Sendable {
     var data: Data
     var start: Double
     var duration: Double
+    /// It comes right after the block given before it, with nothing left out between them, however far apart in time they are.
+    var followsOn = false
 }
 
 /// Something that can draw the subtitles shown at one moment. Used from one thread at a time (see ``SubtitleRenderer``).
@@ -84,7 +86,16 @@ final class BitmapBackend: OverlayBackend {
     private struct Display {
         var start: Double
         var end: Double?                       // nil: until the next display
-        var pictures: [(image: CGImage, rect: CGRect)]
+        var pictures: [Picture]
+    }
+
+    /// A picture as its rows of one colour: a film's subtitles together take a few megabytes this way, and hundreds as images.
+    private struct Picture {
+        var rect: CGRect
+        /// Premultiplied RGBA, as the image's memory has it.
+        var colors: [UInt32]
+        /// The colour's number in the low 8 bits, how many pixels it goes on for above them.
+        var runs: [UInt32]
     }
 
     private var context: UnsafeMutablePointer<AVCodecContext>
@@ -99,6 +110,10 @@ final class BitmapBackend: OverlayBackend {
 
     var decodesInOrder: Bool { true }
     private var lastShown: (start: Double, size: CGSize)?
+    /// The images of the display on screen.
+    private var drawn: (start: Double, images: [CGImage?])?
+    /// The pictures are a file's beside the film, made for this frame: they are placed as ``placed(_:canvas:in:)`` says.
+    private let canvas: CGSize?
 
     /// Blu-ray subtitles (PGS): after a display set's end segment, and after a break in the blocks, segments are passed over until the
     /// next display set begins with its composition segment. FFmpeg's PGS decoder keeps the last composition, its palettes and pictures across `avcodec_flush_buffers` (it has no
@@ -117,7 +132,8 @@ final class BitmapBackend: OverlayBackend {
     private static let pgsComposition: UInt8 = 0x16
     private static let pgsEnd: UInt8 = 0x80
 
-    init?(parameters: UnsafeMutablePointer<AVCodecParameters>, videoSize: CGSize?) {
+    /// - Parameter canvas: For a file beside the film: the frame its pictures were made for, which may not be the film's own.
+    init?(parameters: UnsafeMutablePointer<AVCodecParameters>, videoSize: CGSize?, canvas: CGSize? = nil) {
         FFmpegLogging.ensureInstalled()
         guard let copy = avcodec_parameters_alloc() else { return nil }
         guard avcodec_parameters_copy(copy, parameters) >= 0, let context = Self.open(copy) else {
@@ -130,6 +146,25 @@ final class BitmapBackend: OverlayBackend {
         isPGS = parameters.pointee.codec_id == AV_CODEC_ID_HDMV_PGS_SUBTITLE
         let declared = CGSize(width: Int(context.pointee.width), height: Int(context.pointee.height))
         self.videoSize = declared.width > 0 && declared.height > 0 ? declared : (videoSize ?? CGSize(width: 1920, height: 1080))
+        self.canvas = canvas
+    }
+
+    /// For the pictures of a file of their own. `setup`: what the decoder needs to know before the first block.
+    convenience init?(codec: AVCodecID, setup: Data, canvas: CGSize) {
+        guard let parameters = avcodec_parameters_alloc() else { return nil }
+        defer {
+            var pointer: UnsafeMutablePointer<AVCodecParameters>? = parameters
+            avcodec_parameters_free(&pointer)
+        }
+        parameters.pointee.codec_type = AVMEDIA_TYPE_SUBTITLE
+        parameters.pointee.codec_id = codec
+        if !setup.isEmpty {
+            guard let memory = av_mallocz(setup.count + Int(AV_INPUT_BUFFER_PADDING_SIZE)) else { return nil }
+            setup.withUnsafeBytes { raw in if let base = raw.baseAddress { memcpy(memory, base, raw.count) } }
+            parameters.pointee.extradata = memory.assumingMemoryBound(to: UInt8.self)
+            parameters.pointee.extradata_size = Int32(setup.count)
+        }
+        self.init(parameters: parameters, videoSize: canvas, canvas: canvas)
     }
 
     /// A decoder for `parameters`, opened; `nil` when FFmpeg has none or it does not open.
@@ -165,7 +200,7 @@ final class BitmapBackend: OverlayBackend {
         for event in events {
             // Only PGS: DVD pictures stand alone, and DVB pages come whole but may build on regions sent before, which a fresh decoder
             // would not have.
-            if isPGS, let last = lastTaken, abs(event.start - last) > Self.setSpread { startAfresh() }
+            if isPGS, !event.followsOn, let last = lastTaken, abs(event.start - last) > Self.setSpread { startAfresh() }
             lastTaken = event.start
             if isPGS, awaitingComposition {
                 // The rest of a display set whose beginning was not read: nothing to draw from it.
@@ -220,10 +255,10 @@ final class BitmapBackend: OverlayBackend {
         if end == nil, event.duration > 0 { end = begin + event.duration }
         if let stop = end, stop <= begin { end = nil }
 
-        var pictures: [(CGImage, CGRect)] = []
+        var pictures: [Picture] = []
         for index in 0..<Int(subtitle.num_rects) {
-            guard let rect = subtitle.rects[index]?.pointee, rect.type == SUBTITLE_BITMAP, let image = Self.image(of: rect) else { continue }
-            pictures.append((image, CGRect(x: Int(rect.x), y: Int(rect.y), width: Int(rect.w), height: Int(rect.h))))
+            guard let rect = subtitle.rects[index]?.pointee, rect.type == SUBTITLE_BITMAP, let picture = Self.picture(of: rect) else { continue }
+            pictures.append(picture)
         }
         if pictures.isEmpty {
             guard empty.insert(key).inserted else { return true }
@@ -248,12 +283,43 @@ final class BitmapBackend: OverlayBackend {
         // A picture without an end of its own (PGS) lasts until the next display, but only as far as the blocks are known: after a jump
         // the clear that ended it may lie in a stretch never read, and the line stayed on the new part of the film (2026-11-19).
         if display.end == nil, !loaded.covers(display.start...max(display.start, time)) { return ([], changedTo(nil, size)) }
-        let scaleX = size.width / videoSize.width, scaleY = size.height / videoSize.height
-        let images = display.pictures.map { picture in
-            SubtitleImage(image: picture.image, frame: CGRect(x: picture.rect.minX * scaleX, y: picture.rect.minY * scaleY,
-                                                               width: picture.rect.width * scaleX, height: picture.rect.height * scaleY))
+        let frames: [CGRect]
+        if let canvas {
+            frames = Self.placed(display.pictures.map(\.rect), canvas: canvas, in: size)
+        } else {
+            let scaleX = size.width / videoSize.width, scaleY = size.height / videoSize.height
+            frames = display.pictures.map { CGRect(x: $0.rect.minX * scaleX, y: $0.rect.minY * scaleY, width: $0.rect.width * scaleX, height: $0.rect.height * scaleY) }
         }
+        if drawn?.start != display.start || drawn?.images.count != display.pictures.count { drawn = (display.start, display.pictures.map(Self.image)) }
+        let images = zip(drawn?.images ?? [], frames).compactMap { image, frame in image.map { SubtitleImage(image: $0, frame: frame) } }
         return (images, changedTo(display.start, size))
+    }
+
+    /// Where the pictures of a file beside the film go. They were made for the disc's whole frame, and the film is often a copy without the
+    /// black bars above and below (or at the sides): then the film's picture is the middle of that frame, and what lay on the bars moves
+    /// inside it. A frame of the film's own shape is filled.
+    static func placed(_ rects: [CGRect], canvas: CGSize, in size: CGSize) -> [CGRect] {
+        guard canvas.width > 0, canvas.height > 0, size.width > 0, size.height > 0 else { return rects }
+        let film = size.width / size.height
+        // A DVD's 720 x 480 or 576 pixels are not square: they are a 4:3 or a 16:9 picture, whichever the film can be a part of.
+        let isDVD = canvas.width <= 720 && [480, 576].contains(canvas.height)
+        let shape = isDVD ? (film > 1.5 ? 16.0 / 9 : 4.0 / 3) : canvas.width / canvas.height
+        var whole = size
+        if film > shape * 1.02 { whole.height = size.width / shape } else if film < shape / 1.02 { whole.width = size.height * shape }
+        let scaleX = whole.width / canvas.width, scaleY = whole.height / canvas.height
+        let left = (size.width - whole.width) / 2, top = (size.height - whole.height) / 2
+        var frames = rects.map { CGRect(x: left + $0.minX * scaleX, y: top + $0.minY * scaleY, width: $0.width * scaleX, height: $0.height * scaleY) }
+        guard whole != size else { return frames }
+        // Lines above one another move together, so that they do not end up on each other: those of the lower half up, of the upper half down.
+        let margin = size.height * 0.02
+        let isLower = frames.map { $0.midY > size.height / 2 }
+        let up = max(0, (zip(frames, isLower).filter(\.1).map(\.0.maxY).max() ?? 0) - (size.height - margin))
+        let down = max(0, margin - (zip(frames, isLower).filter { !$0.1 }.map(\.0.minY).min() ?? margin))
+        for index in frames.indices {
+            frames[index].origin.y += isLower[index] ? -up : down
+            if frames[index].width <= size.width { frames[index].origin.x = min(max(frames[index].minX, 0), size.width - frames[index].width) }
+        }
+        return frames
     }
 
     private func changedTo(_ start: Double?, _ size: CGSize) -> Bool {
@@ -263,23 +329,43 @@ final class BitmapBackend: OverlayBackend {
         return previous != nil
     }
 
-    /// A palette picture as premultiplied RGBA.
-    private static func image(of rect: AVSubtitleRect) -> CGImage? {
+    /// A decoded palette picture, packed.
+    private static func picture(of rect: AVSubtitleRect) -> Picture? {
         let width = Int(rect.w), height = Int(rect.h)
         guard width > 0, height > 0, let indices = rect.data.0, let palette = rect.data.1 else { return nil }
-        let stride = Int(rect.linesize.0)
-        let colors = palette.withMemoryRebound(to: UInt32.self, capacity: 256) { Array(UnsafeBufferPointer(start: $0, count: 256)) }
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        for row in 0..<height {
-            for column in 0..<width {
-                let argb = colors[Int(indices[row * stride + column])]
-                let alpha = Int((argb >> 24) & 0xFF)
-                let target = (row * width + column) * 4
-                pixels[target] = UInt8((Int((argb >> 16) & 0xFF) * alpha + 127) / 255)
-                pixels[target + 1] = UInt8((Int((argb >> 8) & 0xFF) * alpha + 127) / 255)
-                pixels[target + 2] = UInt8((Int(argb & 0xFF) * alpha + 127) / 255)
-                pixels[target + 3] = UInt8(alpha)
+        let colors = palette.withMemoryRebound(to: UInt32.self, capacity: 256) { palette in
+            (0..<256).map { number -> UInt32 in
+                let argb = palette[number]
+                let alpha = (argb >> 24) & 0xFF
+                func part(_ shift: UInt32) -> UInt32 { (((argb >> shift) & 0xFF) * alpha + 127) / 255 }
+                return (part(16) | part(8) << 8 | part(0) << 16 | alpha << 24).littleEndian
             }
+        }
+        var runs: [UInt32] = []
+        for row in 0..<height {
+            let line = indices + row * Int(rect.linesize.0)
+            var column = 0
+            while column < width {
+                let color = line[column], first = column
+                repeat { column += 1 } while column < width && line[column] == color
+                runs.append(UInt32(column - first) << 8 | UInt32(color))
+            }
+        }
+        return Picture(rect: CGRect(x: Int(rect.x), y: Int(rect.y), width: width, height: height), colors: colors, runs: runs)
+    }
+
+    /// A packed picture as an image.
+    private static func image(of picture: Picture) -> CGImage? {
+        let width = Int(picture.rect.width), height = Int(picture.rect.height)
+        let pixels = [UInt8](unsafeUninitializedCapacity: width * height * 4) { bytes, count in
+            bytes.withMemoryRebound(to: UInt32.self) { pixels in
+                guard var next = pixels.baseAddress else { return }
+                for run in picture.runs {
+                    next.initialize(repeating: picture.colors[Int(run & 0xFF)], count: Int(run >> 8))
+                    next += Int(run >> 8)
+                }
+            }
+            count = width * height * 4
         }
         return ImageMaking.cgImage(premultipliedRGBA: pixels, width: width, height: height)
     }

@@ -59,10 +59,10 @@ extension PlaybackSession {
         return HLSPlaylists.soundCopyName(choice.title, slot: slot)
     }
 
-    /// Turns the subtitles off.
+    /// Turns the player's own subtitles off. Nothing to do for an item without any, whose film can still have subtitles that the engine draws.
     @MainActor
     public func deselectSubtitles(on item: AVPlayerItem) async throws {
-        let group = try await mediaGroup(for: .subtitle, of: item)
+        guard let group = try await item.asset.loadMediaSelectionGroup(for: .legible) else { return }
         item.select(nil, in: group)
     }
 

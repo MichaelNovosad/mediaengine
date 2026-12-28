@@ -109,6 +109,8 @@ struct ServedTracks {
     /// Embedded text tracks first, then the external files (whose ids are `externalSubtitleBase + index`).
     var subtitles: [Track]
     var externalSubtitleIDs: Set<Int> = []
+    /// Added files of pictures, numbered with the other files: no renditions, the engine draws them.
+    var pictureFiles: [Track] = []
     var externalAudioIDs: Set<Int> = []
 
     /// Identifiers of external subtitle files, far above any stream index.
@@ -141,9 +143,15 @@ struct ServedTracks {
         for (index, file) in externalSubtitles.enumerated() {
             let id = Self.externalSubtitleBase + index
             externalSubtitleIDs.insert(id)
-            subtitles.append(Track(id: id, kind: .subtitle, codec: Codec(name: "external", displayName: file.format), language: file.language,
-                                   title: file.title, isDefault: false, isForced: file.isForced, isHearingImpaired: file.isHearingImpaired,
-                                   isCommentary: false, bitrate: nil))
+            var track = Track(id: id, kind: .subtitle, codec: Codec(name: "external", displayName: file.format), language: file.language,
+                              title: file.title, isDefault: false, isForced: file.isForced, isHearingImpaired: file.isHearingImpaired,
+                              isCommentary: false, bitrate: nil)
+            if file.isBitmap {
+                track.subtitle = SubtitleDetails(format: .bitmap)
+                pictureFiles.append(track)
+            } else {
+                subtitles.append(track)
+            }
         }
     }
 

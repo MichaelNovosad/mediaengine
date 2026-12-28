@@ -265,7 +265,7 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
             } ?? ""
             return (track.id, ASSHeader(header))
         })
-        for (index, file) in externalSubtitles.enumerated() {
+        for (index, file) in externalSubtitles.enumerated() where !file.isBitmap {
             subtitleCues[ServedTracks.externalSubtitleBase + index] = Set(file.shiftedCues)
         }
         let wanted = (videoIndex.map { [$0] } ?? []) + audioIndices

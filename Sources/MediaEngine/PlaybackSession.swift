@@ -362,7 +362,8 @@ public final class PlaybackSession: @unchecked Sendable {
     }
 
     /// Adds a subtitle file to be shown with the video, next to the tracks inside it. It appears among
-    /// ``subtitleChoices`` (with ``TrackChoice/isExternal`` set) and in the player's subtitle menu.
+    /// ``subtitleChoices`` (with ``TrackChoice/isExternal`` set) and in the player's subtitle menu; a file of pictures (`.sup`, `.idx`) only
+    /// among ``overlayChoices``, as the player cannot show it.
     ///
     /// Add files before the first ``makePlayerItem()``: the list of tracks is fixed once an item exists. To add one
     /// later, create a new session, add all files and make a new item at the current time.

@@ -12,6 +12,10 @@ All notable changes. The project follows `docs/VERSIONING.md`. Dates are the day
   preferences, external subtitle and audio files, text subtitles as WebVTT.
 - Full ASS (libass) and picture subtitles (PGS, VobSub, DVB) drawn by the engine through `SubtitleRenderer`; Japanese, Chinese and Korean
   subtitles wrap by Unicode line-breaking rules (libunibreak).
+- Subtitle files of pictures: `SubtitleTrack.tracks(url:)` and `tracks(source:name:pictures:)` open a Blu-ray's `.sup` and a DVD's `.idx`
+  with its `.sub` (one track for each language), from a file or any `ByteSource`. They are read a window at a time while the film plays, never
+  whole; `opensLater` leaves a file on a server alone until its track is shown. Picture subtitles made for the disc's full frame are placed on a
+  film without its black bars, and the pictures around the current place are kept packed instead of as images.
 - `PlaybackController`, `AVPlayerController`, `SoftwareController`, `MediaVideoView`: one object for every path.
 - Software player (extended variant): MPEG-1/2/4, WMV, Flash video, RealVideo, VP8, VP9 and AV1 (dav1d) decoded by the engine, own
   deinterlacer, soft telecine durations, pixel aspect ratio, 8 to 16-bit planar YUV shown as 8 or 10-bit buffers with colour attachments.

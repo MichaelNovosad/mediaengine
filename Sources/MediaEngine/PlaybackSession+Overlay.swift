@@ -6,7 +6,7 @@ extension PlaybackSession {
     /// The subtitle tracks the engine can draw itself, over the video, with ``makeSubtitleRenderer(for:)``: every ASS/SSA
     /// track (embedded or from a file added with ``add(_:)-(SubtitleTrack)``), which the system player can show only
     /// as plain text, and the picture tracks (PGS, VobSub, DVB), which it cannot show at all
-    /// (``TrackChoice/isBitmap``). Titles are the same as in ``subtitleChoices``.
+    /// (``TrackChoice/isBitmap``), also those of an added file. Titles are the same as in ``subtitleChoices``.
     public var overlayChoices: [TrackChoice] {
         let (tracks, titles, served) = overlayTracks()
         let bitmaps = Set(tracks.filter { $0.subtitle?.format == .bitmap }.map(\.id))
@@ -31,14 +31,22 @@ extension PlaybackSession {
         let isBitmap = track.subtitle?.format == .bitmap
         let codecName = track.codec.name
         let isCueText = !isExternal && !isBitmap && !["ass", "ssa"].contains(codecName)
-        // SubRip, WebVTT and Timed Text are drawn in a plain style with a system font: they do not wait for the file's attached fonts.
-        let fonts = isCueText ? [] : await loadFonts()
+        // SubRip, WebVTT and Timed Text are drawn in a plain style with a system font, and pictures need none: they do not wait for the
+        // file's attached fonts.
+        let fonts = isCueText || isBitmap ? [] : await loadFonts()
         let videoSize = info.videoTracks.first?.video.map { CGSize(width: $0.width, height: $0.height) }
         let shift: @Sendable () -> Double = { [weak self] in self?.state.withLock { $0.remux?.mediaShift } ?? 0 }
 
         if isExternal {
             let index = track.id - ServedTracks.externalSubtitleBase
             let files = externalSubtitles
+            if files.indices.contains(index), let file = files[index].pictures {
+                let pictures = try await SubtitleTrack.inBackground { try file.opened() }
+                guard let backend = pictures.makeBackend() else { throw MediaError.unsupported(detail: "no decoder for this picture subtitle format") }
+                let delay = files[index].delay
+                return SubtitleRenderer(backend: backend, loader: pictures.makeEventSource(cancellation: cancellation),
+                                        readsOverNetwork: pictures.isOverNetwork, cancellation: cancellation, offset: { shift() + delay })
+            }
             guard files.indices.contains(index), let script = files[index].assScript else {
                 throw MediaError.unsupported(detail: "only ASS and SSA subtitle files can be drawn by the engine")
             }
@@ -169,7 +177,7 @@ extension PlaybackSession {
             }
             return Self.overlayTextCodecs.contains(track.codec.name)
         }
-        let bitmaps = info.subtitleTracks.filter { $0.subtitle?.format == .bitmap && treatments[$0.id] == .bitmapOverlay }
+        let bitmaps = info.subtitleTracks.filter { $0.subtitle?.format == .bitmap && treatments[$0.id] == .bitmapOverlay } + served.pictureFiles
         // Names are made unique over the text tracks the player lists plus the picture tracks, so a track has the same
         // title here as in `subtitleChoices`.
         let titles = ServedTracks.titles(for: served.subtitles + bitmaps, fallback: "Subtitles")

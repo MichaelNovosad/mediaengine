@@ -166,6 +166,11 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-28 **Subtitle files of pictures: `.sup` and `.idx` with `.sub`** (the app's Jira EGA-235). `PGSFile` and `VobSubFile` read the two formats in Swift
+  from any byte source, a window of time at a time; FFmpeg's own decoders draw them, so nothing was added to the build. A `.sup` has no index: a place is
+  found by halving the file. On a server only the chosen file is read (`opensLater`). Fixed on the way: a film without subtitles of its own refused every
+  added track the engine draws. Checked: `PictureSubtitleFileTests` (files made in the test) and 228 tests of the subtitle, overlay, session and sound
+  suites. Not checked: files of real discs, a device, a server over SMB.
 - 2026-12-28 **An unfinished download ends where its data end** (the app's Jira EGA-261). A file cut off in the middle keeps the length its header
   states; the pieces behind its data were served empty, AVPlayer broke down over the first of them ("MoofManifold", -12318) and stood still for ever,
   some films before their first picture. `RemuxSession.Reach` remembers where the packets end (`dataEnd`), pieces behind it are answered with "not

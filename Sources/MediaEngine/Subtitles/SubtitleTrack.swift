@@ -7,7 +7,11 @@ import Foundation
 /// session.add(track)                                           // before makePlayerItem()
 /// ```
 ///
-/// The file is read when the track is created. Its text encoding is detected (UTF-8 and UTF-16, the Windows, ISO 8859
+/// Files of pictures are taken too: Blu-ray subtitles (`.sup`) and a DVD's (`.idx` with its `.sub`), which can hold several languages. Ask
+/// for all of a file's tracks with ``tracks(url:pictures:title:delay:)``. Their pictures are read while the film plays, and only
+/// ``PlaybackSession/makeSubtitleRenderer(for:)`` shows them, like the picture tracks inside a film.
+///
+/// A text file is read when the track is created. Its text encoding is detected (UTF-8 and UTF-16, the Windows, ISO 8859
 /// and KOI8 code pages, GBK/GB 18030, Big5, Shift JIS, EUC-JP and EUC-KR) unless you name one, and the language and
 /// the "forced" or "SDH" flags are taken from the file name (`Movie.en.forced.srt`) unless you give them.
 public struct SubtitleTrack: Sendable, Equatable {
@@ -18,28 +22,32 @@ public struct SubtitleTrack: Sendable, Equatable {
     public var isHearingImpaired: Bool
     /// Seconds added to every cue (negative: earlier), to line up a file made for another cut of the film.
     public var delay: TimeInterval
-    /// The encoding the text was read with.
+    /// The encoding the text was read with; UTF-8 for a file of pictures, which has none.
     public let encoding: TextEncoding
-    /// The kind of file this was: "SubRip", "WebVTT" or "ASS".
+    /// The kind of file this was: "SubRip", "WebVTT", "ASS", "PGS" (a `.sup`) or "VobSub" (an `.idx`).
     public let format: String
-    /// How many cues the file holds.
-    public var cueCount: Int { cues.count }
+    /// How many cues the track holds; 0 for a `.sup`, which says it only when it is read to its end.
+    public let cueCount: Int
     /// The file's name, and its size in bytes.
     public let fileName: String
-    public var byteCount: Int { bytes.count }
+    public let byteCount: Int
+    /// The file holds pictures, not text: it has no text encoding, and no lines to read (``PlaybackSession/canReadLines(of:)``).
+    public var isBitmap: Bool { pictures != nil }
 
     /// The file as it was read, for ``reading(as:)``.
     private let bytes: Data
     let cues: [SubtitleCue]
     /// The whole script of an ASS/SSA file (UTF-8), for the overlay renderer (``PlaybackSession/makeSubtitleRenderer(for:)``).
     let assScript: Data?
+    /// The pictures of a `.sup` or of one language of an `.idx`; `nil` for text.
+    let pictures: PictureSubtitles?
 
     /// Largest file accepted (real subtitle files are well under a megabyte).
     static let sizeLimit = 16 * 1024 * 1024
 
-    /// Reads and parses a subtitle file.
+    /// Reads and parses a subtitle file. Of an `.idx` with several languages it takes the first: see ``tracks(url:pictures:title:delay:)``.
     /// - Parameters:
-    ///   - url: The subtitle file (SubRip, WebVTT, ASS or SSA; picture subtitle files are not read here).
+    ///   - url: The subtitle file (SubRip, WebVTT, ASS or SSA, or one of pictures: SUP, or IDX with its SUB beside it).
     ///   - language: Overrides the language taken from the file name.
     ///   - title: Overrides the name made from the language.
     ///   - encoding: The text encoding, when detection gets it wrong.
@@ -48,6 +56,13 @@ public struct SubtitleTrack: Sendable, Equatable {
     ///   - hearingImpaired: Marks the track as for the deaf and hard of hearing (or not); `nil` reads it from the file name.
     public init(url: URL, language: Locale.Language? = nil, title: String? = nil, encoding: TextEncoding? = nil,
                 delay: TimeInterval = 0, forced: Bool? = nil, hearingImpaired: Bool? = nil) async throws {
+        if let first = try await Self.pictureTracks(url: url, pictures: nil, title: title, delay: delay)?.first {
+            self = first
+            if let language { self.language = language }
+            if let forced { isForced = forced }
+            if let hearingImpaired { isHearingImpaired = hearingImpaired }
+            return
+        }
         let data = try await Self.read(url)
         try self.init(data: data, name: url.lastPathComponent, language: language, title: title, encoding: encoding,
                       delay: delay, forced: forced, hearingImpaired: hearingImpaired)
@@ -64,6 +79,7 @@ public struct SubtitleTrack: Sendable, Equatable {
     /// The name, the language, the flags and the delay stay. Bytes that are not valid in the encoding named become "�", so that a file with
     /// a damaged letter can still be read; it throws when no subtitles are found in the text.
     public func reading(as encoding: TextEncoding?) throws -> SubtitleTrack {
+        guard !isBitmap else { throw MediaError.unsupported(detail: "a file of pictures has no text encoding") }
         var track = try SubtitleTrack(data: bytes, name: fileName, language: language, title: title, encoding: encoding, delay: delay,
                                       forced: isForced, hearingImpaired: isHearingImpaired, repairs: encoding != nil)
         track.language = language
@@ -91,11 +107,33 @@ public struct SubtitleTrack: Sendable, Equatable {
         self.delay = delay
         self.fileName = name
         self.bytes = data
+        self.byteCount = data.count
+        self.cueCount = parsed.cues.count
+        self.pictures = nil
         self.encoding = used
         self.format = ["subRip": "SubRip", "webVTT": "WebVTT", "ass": "ASS"][parsed.format.rawValue] ?? parsed.format.rawValue
         self.cues = parsed.cues
         // The overlay renderer draws every text format; the cues of the others become a plain ASS script.
         self.assScript = self.format == "ASS" ? Data(text.utf8) : Data(CueScript.script(cues: parsed.cues).utf8)
+    }
+
+    /// One track of a file of pictures.
+    private init(pictures: PictureSubtitles, name: String, byteCount: Int, cueCount: Int, language: Locale.Language?, title: String?, delay: TimeInterval) {
+        let hints = SubtitleFileName(name)
+        self.language = language ?? hints.language
+        isForced = hints.isForced
+        isHearingImpaired = hints.isHearingImpaired
+        self.title = title ?? Self.defaultTitle(language: self.language, forced: hints.isForced, hearingImpaired: hints.isHearingImpaired, name: name)
+        self.delay = delay
+        fileName = name
+        self.byteCount = byteCount
+        self.cueCount = cueCount
+        self.pictures = pictures
+        format = switch pictures.kind { case .pgs: "PGS"; case .vobSub: "VobSub" }
+        encoding = .utf8
+        bytes = Data()
+        cues = []
+        assScript = nil
     }
 
     /// The cues with the delay applied; cues that end before the start are dropped, the rest start no earlier than 0.
@@ -135,6 +173,100 @@ public struct SubtitleTrack: Sendable, Equatable {
         if base.isEmpty { base = "External subtitles" }
         if forced { base += " (forced)" } else if hearingImpaired { base += " (SDH)" }
         return base
+    }
+}
+
+extension SubtitleTrack {
+    /// Every track of a subtitle file: one, or for an `.idx` one for each language in it, in the order of the file.
+    ///
+    /// ```swift
+    /// for track in try await SubtitleTrack.tracks(url: subtitleURL) { try session.add(track) }
+    /// ```
+    /// - Parameters:
+    ///   - url: The file; security-scoped URLs from the file picker included. An `.idx` needs its `.sub`, a `.sub` of pictures its `.idx`.
+    ///   - pictures: The `.sub` of an `.idx`; `nil` takes the file of the same name beside it.
+    ///   - title: The name to show, for every track of the file; `nil` takes the language's or the file's.
+    ///   - delay: Seconds to shift every cue by (positive: later).
+    public static func tracks(url: URL, pictures: URL? = nil, title: String? = nil, delay: TimeInterval = 0) async throws -> [SubtitleTrack] {
+        if let tracks = try await pictureTracks(url: url, pictures: pictures, title: title, delay: delay) { return tracks }
+        return [try await SubtitleTrack(url: url, title: title, delay: delay)]
+    }
+
+    /// Every track of a subtitle file that is read through a ``ByteSource``, for example one on a server. A file of text is read now; a file
+    /// of pictures while the film plays, so its source must stay open until ``close()``.
+    /// - Parameters:
+    ///   - source: The file.
+    ///   - name: The file's name, which gives the extension, language and flags.
+    ///   - pictures: The `.sub` of an `.idx`.
+    ///   - title: The name to show, for every track of the file; `nil` takes the language's or the file's.
+    ///   - delay: Seconds to shift every cue by (positive: later).
+    ///   - opensLater: Reads nothing of the pictures now, for a server where each file means a connection: a `.sup` (known by its name alone)
+    ///     and a `.sub` are looked at when the track is first shown, and ``PlaybackSession/makeSubtitleRenderer(for:)`` then throws what this
+    ///     function would have. An `.idx` is read now in any case, and so is text.
+    public static func tracks(source: any ByteSource, name: String, pictures: (any ByteSource)? = nil, title: String? = nil,
+                              delay: TimeInterval = 0, opensLater: Bool = false) async throws -> [SubtitleTrack] {
+        if opensLater, (name as NSString).pathExtension.lowercased() == "sup" {
+            let later = PictureSubtitles(kind: .pgs(PGSFile(unopened: source)))
+            return [SubtitleTrack(pictures: later, name: name, byteCount: Int(source.length ?? 0), cueCount: 0, language: nil, title: title, delay: delay)]
+        }
+        return try await inBackground {
+            if let tracks = try pictureTracks(source: source, name: name, pictures: { pictures }, title: title, delay: delay, opensLater: opensLater) { return tracks }
+            return [try SubtitleTrack(data: try whole(source), name: name, title: title, delay: delay)]
+        }
+    }
+
+    /// The film this file was shown with is closed: the connection of a file of pictures on a server goes now instead of with the last copy
+    /// of the track. Do not add the track to a session afterwards. Nothing happens for a file of text.
+    public func close() { pictures?.close() }
+
+    /// The tracks of a file of pictures; `nil` when the file is not one.
+    private static func pictureTracks(url: URL, pictures: URL?, title: String?, delay: TimeInterval) async throws -> [SubtitleTrack]? {
+        try await inBackground {
+            try pictureTracks(source: FileByteSource(url: url), name: url.lastPathComponent, pictures: {
+                if let pictures { return try FileByteSource(url: pictures) }
+                let base = url.deletingPathExtension()
+                for ending in url.pathExtension == "IDX" ? ["SUB", "sub"] : ["sub", "SUB"] {
+                    if let found = try? FileByteSource(url: base.appendingPathExtension(ending)) { return found }
+                }
+                return nil
+            }, title: title, delay: delay)
+        }
+    }
+
+    private static func pictureTracks(source: any ByteSource, name: String, pictures: () throws -> (any ByteSource)?, title: String?,
+                                      delay: TimeInterval, opensLater: Bool = false) throws -> [SubtitleTrack]? {
+        let head = try ChunkReader(source).bytes(at: 0, count: 256, isProbe: true)
+        let fileExtension = (name as NSString).pathExtension.lowercased()
+        let size = Int(source.length ?? 0)
+        if PGSFile.isRecognized(head) || fileExtension == "sup" {
+            let file = try PGSFile(source: source)
+            return [SubtitleTrack(pictures: PictureSubtitles(kind: .pgs(file)), name: name, byteCount: size, cueCount: 0, language: nil, title: title, delay: delay)]
+        }
+        if VobSubFile.isPictures(head) { throw MediaError.unsupported(detail: "the pictures of a .sub file are read through its .idx file") }
+        guard VobSubFile.isRecognized(head) || fileExtension == "idx" else { return nil }
+        guard let sub = try pictures() else { throw MediaError.unreadable(detail: "the .sub file of the .idx file was not found") }
+        let file = try VobSubFile(index: whole(source), pictures: sub, opensLater: opensLater)
+        return file.languages.enumerated().map { place, language in
+            // "--" is no language. DVDs have the codes of 1988: Hebrew, Indonesian and Yiddish have others today.
+            let tag = ["iw": "he", "in": "id", "ji": "yi"][language.tag.lowercased()] ?? language.tag
+            let known = LanguageCodes.language(from: tag).flatMap { $0.languageCode?.isISOLanguage == true ? $0 : nil }
+            return SubtitleTrack(pictures: PictureSubtitles(kind: .vobSub(file, language: place)), name: name, byteCount: size,
+                                 cueCount: language.entries.count, language: known, title: title ?? language.name, delay: delay)
+        }
+    }
+
+    /// All of a small file.
+    private static func whole(_ source: any ByteSource) throws -> Data {
+        let reader = try ChunkReader(source)
+        guard reader.length <= Int64(sizeLimit) else { throw MediaError.unsupported(detail: "the subtitle file is too large") }
+        return try reader.bytes(at: 0, count: Int(reader.length))
+    }
+
+    /// Byte sources block: never on a thread of Swift's own.
+    static func inBackground<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(with: Result { try work() }) }
+        }
     }
 }
 

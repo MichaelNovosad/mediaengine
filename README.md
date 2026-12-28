@@ -62,6 +62,7 @@ try await session.apply(TrackPreferences(audioLanguages: ["ja"], subtitleLanguag
 session.audioChoices, session.subtitleChoices            // names that are unique even when two tracks share a language
 session.chapters                                         // with kinds (opening, ending, recap...) so an app can offer "Skip Opening"
 try session.add(await SubtitleTrack(url: srtURL))        // external subtitles (encoding detected) and AudioTrack(url:) for external audio
+for track in try await SubtitleTrack.tracks(url: idxURL) { try session.add(track) }   // .sup, or .idx with .sub: one track for each language
 try await session.locateSegments(in: folderURL)          // ordered chapters that play parts of other files; session.missingSegments says what is absent
 ```
 

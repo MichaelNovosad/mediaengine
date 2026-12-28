@@ -257,7 +257,8 @@ public final class SoftwareController: PlaybackController {
                 }
             }
         }
-        currentTime = max(pipeline.synchronizer.currentTime().seconds, 0)
+        // The clock itself runs on until the end is noticed, up to 0.2 s past it at double speed.
+        currentTime = min(max(pipeline.synchronizer.currentTime().seconds, 0), duration ?? .greatestFiniteMagnitude)
         let lastPicture = pipeline.currentStatistics.lastQueuedTime
         if videoEnded.isSet, currentTime >= min(lastPicture + 0.1, duration ?? .greatestFiniteMagnitude) {
             if audio == nil || audioFinished || (duration.map { currentTime >= $0 - 0.1 } ?? false) { finish() }

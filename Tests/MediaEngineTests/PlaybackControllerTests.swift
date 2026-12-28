@@ -33,8 +33,13 @@ struct SoftwareControllerPlaybackTests {
         #expect(player.state == .playing)
         #expect(await waitUntil(8) { player.currentTime > 1.2 }, "\(name) stuck at \(player.currentTime): \(player.statistics)")
         if let lead = player.soundLead { #expect(abs(lead) < 0.12, "\(name): the sound is \(lead) s ahead of the picture") }
-        #expect(await waitUntil(10) { player.state == .ended }, "\(name) did not end: \(player.state) at \(player.currentTime), \(player.statistics)")
+        var furthest = 0.0
+        #expect(await waitUntil(10) {
+            furthest = max(furthest, player.currentTime)
+            return player.state == .ended
+        }, "\(name) did not end: \(player.state) at \(player.currentTime), \(player.statistics)")
         #expect(abs(player.currentTime - (player.duration ?? 0)) < 0.2)
+        #expect(furthest <= player.duration ?? 0, "the time never passes the film's end")
         // Pictures that are late are dropped: how many were shown is a speed measurement, made on a plain full-speed run only
         // (background priority and sanitizers set `testPatience` above 1; the benchmark is where speed is gated).
         if testPatience == 1 { #expect(player.statistics.displayedFrames >= 68 && player.statistics.droppedFrames <= 3, "\(player.statistics)") }

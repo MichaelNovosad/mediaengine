@@ -53,6 +53,13 @@ final class ASSRenderCore {
     private var appearance = SubtitleAppearance.standard
     private var track: UnsafeMutablePointer<ASS_Track>?
     private var frameSize = (width: 0, height: 0)
+    /// The height below the picture that lines stand in now (``usedRoom(of:height:)``).
+    private(set) var room = 0
+    /// What the script's dialogue looks like, from its first `counted` events: looked at only while something asks for it.
+    private var dialogue = DialogueLines()
+    private var counted = 0
+    /// How much larger dialogue is drawn so that it can be read (``SubtitleAppearance/leastLineHeight``).
+    private var boost = 1.0
     private var cache: (time: Int64, rendered: Rendered?)?
 
     init?(fonts: [(name: String, data: Data)], storageSize: CGSize?, verbose: Bool = false) {
@@ -168,7 +175,7 @@ final class ASSRenderCore {
     func setAppearance(_ appearance: SubtitleAppearance) {
         self.appearance = appearance
         guard let renderer else { return }
-        ass_set_font_scale(renderer, appearance.scale)
+        ass_set_font_scale(renderer, appearance.scale * boost)
         let font = isPlain ? appearance.font : .helvetica, bold = isPlain && appearance.bold, outline = isPlain ? appearance.outline : .thin
         var bits: UInt32 = 0
         // The sizes of an override count for a script 288 high, and libass scales them.
@@ -211,6 +218,8 @@ final class ASSRenderCore {
             free(style.Name)
             free(style.FontName)
         }
+        // Dialogue alone is enlarged. At the file's size the viewer's scale goes for signs too, as always.
+        if boost > 1 { bits |= ASS_OVERRIDE_BIT_SELECTIVE_FONT_SCALE.rawValue }
         ass_set_selective_style_override_enabled(renderer, Int32(bits))
         cache = nil
     }
@@ -230,16 +239,69 @@ final class ASSRenderCore {
     /// A colour as libass takes it (`0xRRGGBBTT`, the last byte how clear) from `0xRRGGBBAA` (the last byte how opaque).
     static func libassColour(_ rgba: UInt32) -> UInt32 { rgba & 0xFFFF_FF00 | (0xFF - rgba & 0xFF) }
 
+    /// The most a line is enlarged: a script whose sizes make no sense must not fill the screen.
+    static let mostBoost = 4.0
+    /// The lines that must fit below the picture, with a little space above them.
+    static let linesBelow = 2.2
+
+    /// The boost the dialogue needs now, in twentieths.
+    private var neededBoost: Double {
+        guard let least = appearance.leastLineHeight, let line = dialogue.usual, line.height > 0 else { return 1 }
+        return min(max((least / line.height * 20 - 0.001).rounded(.up) / 20, 1), Self.mostBoost)
+    }
+
+    /// How much of the `room` pixels below a picture `height` pixels high the lines take: what two lines need, or nothing when that is more
+    /// than there is. Always the same for a file, so that the lines keep their place.
+    private func usedRoom(of room: Int, height: Int) -> Int {
+        guard room > 0, let line = dialogue.usual else { return 0 }
+        let needed = ((Self.linesBelow * line.height * appearance.scale * boost + line.margin) * Double(height)).rounded(.up)
+        return needed <= Double(room) ? Int(needed) : 0
+    }
+
+    private static let scrolling = ["Banner;", "Scroll up;", "Scroll down;"]
+
+    /// Looks at the events that came since the last time.
+    private func countDialogue() {
+        guard let track = track?.pointee, counted < Int(track.n_events) else { return }
+        // Without a height of its own a script counts as libass has it.
+        let lines = track.PlayResY > 0 ? Double(track.PlayResY)
+            : track.PlayResX <= 0 ? 288 : track.PlayResX == 1280 ? 1024 : max(1, Double(track.PlayResX) * 3 / 4)
+        for index in counted..<Int(track.n_events) {
+            let event = track.events[index]
+            guard let text = event.Text, event.Style >= 0, event.Style < track.n_styles else { continue }
+            // A line that scrolls is a sign to libass.
+            if let effect = event.Effect, Self.scrolling.contains(where: { strncmp(effect, $0, $0.utf8.count) == 0 }) { continue }
+            let count = strlen(text)
+            let read = text.withMemoryRebound(to: UInt8.self, capacity: count) { DialogueLines.read(UnsafeBufferPointer(start: $0, count: count)) }
+            if read.isSign { continue }
+            let style = track.styles[Int(event.Style)]
+            dialogue.add(.init(height: (read.size ?? style.FontSize) * style.ScaleY / lines, margin: Double(max(style.MarginV, 0)) / lines))
+        }
+        counted = Int(track.n_events)
+    }
+
     /// Draws the subtitles shown at `milliseconds` into one picture of `width` x `height` pixels, or `nil` when
     /// nothing is shown. `changed` is false when the result is exactly what the previous call at the same size returned.
-    func render(atMilliseconds milliseconds: Int64, width: Int, height: Int) -> (rendered: Rendered?, changed: Bool) {
+    ///
+    /// `roomBelow`: the pixels free below the picture. When two lines fit there, dialogue at the bottom stands in it (`room` of them) instead of
+    /// on the picture, through libass's own margins; dialogue at the top and signs stay where they are.
+    func render(atMilliseconds milliseconds: Int64, width: Int, height: Int, roomBelow: Int = 0) -> (rendered: Rendered?, changed: Bool) {
         guard let track, width > 0, height > 0 else { return (nil, false) }
         updateLetters()
+        if roomBelow > 0 || appearance.leastLineHeight != nil { countDialogue() }
+        if boost != neededBoost {
+            boost = neededBoost
+            setAppearance(appearance)
+        }
         guard let renderer else { return (nil, false) }
         var sizeChanged = false
-        if frameSize.width != width || frameSize.height != height {
-            ass_set_frame_size(renderer, Int32(width), Int32(height))
+        let room = usedRoom(of: roomBelow, height: height)
+        if frameSize.width != width || frameSize.height != height || room != self.room {
+            ass_set_frame_size(renderer, Int32(width), Int32(height + room))
+            ass_set_margins(renderer, 0, Int32(room), 0, 0)
+            ass_set_use_margins(renderer, room > 0 ? 1 : 0)
             frameSize = (width, height)
+            self.room = room
             sizeChanged = true
             cache = nil
         }

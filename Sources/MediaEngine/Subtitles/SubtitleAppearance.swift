@@ -66,14 +66,23 @@ public struct SubtitleAppearance: Equatable, Sendable {
     public var font: Font
     public var bold: Bool
     public var outline: Outline
+    /// The least height of a line of dialogue at a ``scale`` of 1, as a share of the frame's height, for a picture so small on the screen
+    /// that the file's size cannot be read there. Dialogue smaller than this is drawn larger, by one factor for the whole file, which goes
+    /// by the size that most of its lines have, and ``scale`` comes on top. While dialogue is enlarged, the signs of an ASS file (text with
+    /// a place or a shape of its own) keep exactly the file's size, which fits the picture. `nil`: the file's size, however small.
+    ///
+    /// A line's height is what a font size counts in ASS: the letters with the space above and below them.
+    public var leastLineHeight: Double?
 
-    public init(scale: Double = 1, color: UInt32? = nil, box: UInt32? = nil, font: Font = .helvetica, bold: Bool = false, outline: Outline = .thin) {
+    public init(scale: Double = 1, color: UInt32? = nil, box: UInt32? = nil, font: Font = .helvetica, bold: Bool = false, outline: Outline = .thin,
+                leastLineHeight: Double? = nil) {
         self.scale = scale.isFinite ? min(max(scale, Self.scaleRange.lowerBound), Self.scaleRange.upperBound) : 1
         self.color = color.map { $0 & 0xFFFFFF }
         self.box = box.flatMap { $0 & 0xFF == 0 ? nil : $0 }
         self.font = font
         self.bold = bold
         self.outline = outline
+        self.leastLineHeight = leastLineHeight.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     }
 
     /// The same with one of the preset backgrounds.
@@ -83,5 +92,6 @@ public struct SubtitleAppearance: Equatable, Sendable {
 
     public static let standard = SubtitleAppearance()
 
-    public var isStandard: Bool { abs(scale - 1) < 0.001 && color == nil && box == nil && font == .helvetica && !bold && outline == .thin }
+    public var isStandard: Bool { abs(scale - 1) < 0.001 && color == nil && box == nil && font == .helvetica && !bold && outline == .thin
+        && leastLineHeight == nil }
 }

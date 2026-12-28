@@ -166,6 +166,17 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-28 **Dialogue that can be read in a small picture, and dialogue below the picture** (the app's Jira EGA-242). Public, all additive:
+  `SubtitleAppearance.leastLineHeight` (the least height of a line of dialogue as a share of the frame's height), `frame(at:size:roomBelow:)` of
+  `SubtitleRenderer`, `subtitleFrame(size:roomBelow:)` of `PlaybackController`, `SubtitleFrame.roomBelow`.
+  **Size:** libass's font scale with `ASS_OVERRIDE_BIT_SELECTIVE_FONT_SCALE`, which leaves out what libass itself takes as signs: lines with
+  `\pos`, `\move`, `\clip`, `\iclip`, `\org`, `\pbo`, a drawing or a scroll effect. The factor goes by the size that most of the other lines have
+  (`DialogueLines`; the style's size, or a `\fs` before the first letter), in twentieths, at most 4. Without a least size nothing changes.
+  **Room:** libass's own margins (`ass_set_margins`, `ass_set_use_margins`) with only a bottom one, as high as two lines need, and only when that
+  much is free. Dialogue at the bottom stands there; dialogue at the top and signs come out the same to the pixel. Text in the middle without a
+  place of its own moves down by half of that room, which is how libass centres it. Picture subtitles do not move.
+  **Evidence:** `SubtitleRoomTests` (small scripts with a font of blocks), and every suite about subtitles: 146 tests in 27 suites
+  passed. Not run: the other suites. A smaller second style of dialogue can still come out below the least size, because one factor goes for the whole file.
 - 2026-12-28 **A jump in an MPEG stream shows the picture asked for** (the app's Jira EGA-265). In the engine's own player a jump in an MPEG program or
   transport stream without a disc's index came out at the next key picture, up to a group of pictures late: FFmpeg's search ends at the last packet before
   the time, whatever picture it holds. `PacketReader.seekToKeyPicture(stream:atOrBefore:)` begins half a second earlier, and 2, 6 and 15 s earlier

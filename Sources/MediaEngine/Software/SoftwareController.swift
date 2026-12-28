@@ -384,11 +384,11 @@ public final class SoftwareController: PlaybackController {
         overlay?.close(); overlay = nil
     }
 
-    public func subtitleFrame(size: CGSize) -> SubtitleFrame? {
+    public func subtitleFrame(size: CGSize, roomBelow: Double) -> SubtitleFrame? {
         guard let overlay else { return nil }
         // While playing, the picture clock itself rather than `currentTime`, which is refreshed every 100 ms.
         let now = state == .playing ? max(pipeline.synchronizer.currentTime().seconds, 0) : currentTime
-        return overlay.frame(at: now.isFinite ? now : currentTime, size: size)
+        return overlay.frame(at: now.isFinite ? now : currentTime, size: size, roomBelow: roomBelow)
     }
 
     public func close() {

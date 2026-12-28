@@ -16,6 +16,8 @@ All notable changes. The project follows `docs/VERSIONING.md`. Dates are the day
   with its `.sub` (one track for each language), from a file or any `ByteSource`. They are read a window at a time while the film plays, never
   whole; `opensLater` leaves a file on a server alone until its track is shown. Picture subtitles made for the disc's full frame are placed on a
   film without its black bars, and the pictures around the current place are kept packed instead of as images.
+- For a small picture on the screen: `SubtitleAppearance.leastLineHeight` enlarges dialogue that is too small to read and leaves an ASS file's
+  signs alone, and `SubtitleRenderer.frame(at:size:roomBelow:)` puts dialogue into the black below the picture when two lines fit there.
 - `PlaybackController`, `AVPlayerController`, `SoftwareController`, `MediaVideoView`: one object for every path.
 - Software player (extended variant): MPEG-1/2/4, WMV, Flash video, RealVideo, VP8, VP9 and AV1 (dav1d) decoded by the engine, own
   deinterlacer, soft telecine durations, pixel aspect ratio, 8 to 16-bit planar YUV shown as 8 or 10-bit buffers with colour attachments.

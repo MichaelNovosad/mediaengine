@@ -64,6 +64,9 @@ public protocol PlaybackController: AnyObject, Observable {
     /// What to draw over the video for subtitles the engine renders itself (`nil` when none is selected or the system
     /// player shows them). `size` is the video area on screen, in pixels.
     func subtitleFrame(size: CGSize) -> SubtitleFrame?
+    /// The same with `roomBelow` pixels free below the picture, where lines of dialogue stand when they fit
+    /// (see ``SubtitleRenderer/frame(at:size:roomBelow:)``).
+    func subtitleFrame(size: CGSize, roomBelow: Double) -> SubtitleFrame?
     /// The size and text colour the viewer wants for the subtitles the engine draws (see ``SubtitleAppearance``); it holds for every track
     /// that is chosen later too.
     var subtitleAppearance: SubtitleAppearance { get set }
@@ -85,6 +88,8 @@ public protocol PlaybackController: AnyObject, Observable {
 }
 
 extension PlaybackController {
+    public func subtitleFrame(size: CGSize) -> SubtitleFrame? { subtitleFrame(size: size, roomBelow: 0) }
+
     public var timeUpdates: AsyncStream<TimeInterval> {
         AsyncStream { continuation in
             let task = Task { @MainActor [weak self] in
@@ -405,11 +410,11 @@ public final class AVPlayerController: PlaybackController {
         try await session.applySoundProcessing(processing, on: item)
     }
 
-    public func subtitleFrame(size: CGSize) -> SubtitleFrame? {
+    public func subtitleFrame(size: CGSize, roomBelow: Double) -> SubtitleFrame? {
         guard let overlay else { return nil }
         // The item's own clock rather than `currentTime`, which is refreshed every 100 ms: lines then start and end on time.
         let now = item.currentTime().seconds
-        return overlay.frame(at: now.isFinite ? max(now, 0) : currentTime, size: size)
+        return overlay.frame(at: now.isFinite ? max(now, 0) : currentTime, size: size, roomBelow: roomBelow)
     }
 
     /// AirPlay started or ended for a remuxed film: the item is made again on the address the device that plays it can reach (the network

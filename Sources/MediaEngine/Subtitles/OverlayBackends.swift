@@ -21,6 +21,10 @@ protocol OverlayBackend: AnyObject {
     func render(at time: Double, size: CGSize, loaded: TimeRanges) -> (images: [SubtitleImage], changed: Bool)
     /// The viewer's size and colour for text; picture subtitles ignore it.
     func setAppearance(_ appearance: SubtitleAppearance)
+    /// The pixels free below the picture for the next ``render(at:size:loaded:)``, and how many of them its lines may lie in: none for
+    /// picture subtitles, which keep the place the disc gave them.
+    var roomBelow: Double { get set }
+    var usedRoomBelow: Double { get }
     /// Whether a block can depend on the blocks before it (PGS display sets that reuse an earlier picture), so that blocks given
     /// out of order should be given again in order.
     var decodesInOrder: Bool { get }
@@ -29,6 +33,8 @@ protocol OverlayBackend: AnyObject {
 extension OverlayBackend {
     func setAppearance(_ appearance: SubtitleAppearance) {}
     var decodesInOrder: Bool { false }
+    var roomBelow: Double { get { 0 } set {} }
+    var usedRoomBelow: Double { 0 }
 
     /// With every block given (a whole script; tests).
     func render(at time: Double, size: CGSize) -> (images: [SubtitleImage], changed: Bool) {
@@ -66,6 +72,9 @@ final class ASSBackend: OverlayBackend {
 
     func setAppearance(_ appearance: SubtitleAppearance) { core.setAppearance(appearance) }
 
+    var roomBelow = 0.0
+    var usedRoomBelow: Double { Double(core.room) }
+
     func add(_ events: [OverlayEvent]) {
         for event in events {
             let key = Seen(start: Int64((event.start * 1000).rounded()), duration: Int64((max(event.duration, 0) * 1000).rounded()), data: event.data)
@@ -76,7 +85,8 @@ final class ASSBackend: OverlayBackend {
 
     func render(at time: Double, size: CGSize, loaded: TimeRanges) -> (images: [SubtitleImage], changed: Bool) {
         // Every ASS event carries its own end: what is loaded does not change what shows.
-        let result = core.render(atMilliseconds: Int64((time * 1000).rounded()), width: Int(size.width.rounded()), height: Int(size.height.rounded()))
+        let result = core.render(atMilliseconds: Int64((time * 1000).rounded()), width: Int(size.width.rounded()), height: Int(size.height.rounded()),
+                                 roomBelow: Int(roomBelow))
         return (result.rendered.map { [SubtitleImage(image: $0.image, frame: $0.frame)] } ?? [], result.changed)
     }
 }

@@ -18,6 +18,9 @@ public struct SubtitleFrame: Sendable {
     public var changed: Bool
     /// The size of the frame the pictures were made for.
     public var size: CGSize
+    /// The pixels below that frame that hold the lines of dialogue (see ``SubtitleRenderer/frame(at:size:roomBelow:)``); 0: they are on the
+    /// picture. It stays the same whether a line shows or not.
+    public var roomBelow: Double = 0
 }
 
 /// Draws subtitles the system player cannot: ASS/SSA with their full styling (karaoke, rotation, blur, clips, vector
@@ -110,20 +113,27 @@ public final class SubtitleRenderer: @unchecked Sendable {
 
     /// The pictures to draw at the player's `time` (seconds) in a frame of `size` pixels, origin top left. Pass the size
     /// of the video as it appears on screen, in pixels.
-    public func frame(at time: TimeInterval, size: CGSize) -> SubtitleFrame {
+    public func frame(at time: TimeInterval, size: CGSize) -> SubtitleFrame { frame(at: time, size: size, roomBelow: 0) }
+
+    /// The same, for a picture with something black below it, such as a wide film in a tall window. When two lines of dialogue fit into
+    /// `roomBelow` pixels, text subtitles stand there instead of on the picture: their frames then reach below `size.height`, and
+    /// ``SubtitleFrame/roomBelow`` says how far. Lines the file puts at the top and signs (text with a place of its own) stay on the picture;
+    /// text in the middle of the picture without a place of its own moves down by half of that room. Picture subtitles stay where they are.
+    public func frame(at time: TimeInterval, size: CGSize, roomBelow: Double) -> SubtitleFrame {
         let playhead = time - offset()
         let fileTime = playhead - delay
         scheduleLoad(forFileTime: fileTime, playhead: playhead)
         let result = state.withLock { state in
+            state.backend?.roomBelow = roomBelow.isFinite ? min(max(roomBelow, 0), 100_000) : 0
             var result = state.backend?.render(at: fileTime, size: size, loaded: state.coverage) ?? (images: [], changed: false)
             // A new renderer (another track was chosen) cannot know what the screen shows: what the last renderer drew must go even
             // when this one has nothing to draw yet. Its backends compare with their own last frame only, so a first empty frame said
             // "unchanged", and a host that redraws on `changed` kept the old track's line until the new track showed one (the app's
             // owner, 2026-11-17: Lost in Translation's subtitles "stuck with the first title").
             if state.firstFrame { result.changed = true; state.firstFrame = false }
-            return result
+            return (result.images, result.changed, state.backend?.usedRoomBelow ?? 0)
         }
-        return SubtitleFrame(images: result.images, changed: result.changed, size: size)
+        return SubtitleFrame(images: result.0, changed: result.1, size: size, roomBelow: result.2)
     }
 
     /// Reads the blocks around `time` now, if they are not loaded yet.

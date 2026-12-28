@@ -443,6 +443,9 @@ public final class PlaybackSession: @unchecked Sendable {
         state.withLock { $0.remux }?.notePlayhead(seconds)
     }
 
+    /// Where an unfinished download's data end (``RemuxSession/dataEnd``).
+    var dataEnd: Double? { state.withLock { $0.remux }?.dataEnd }
+
     /// The film is playing (the controllers call this on every tick while it plays): its source keeps a network connection it would
     /// otherwise let go while idle (the app's Jira EGA-120).
     func notePlaying() {

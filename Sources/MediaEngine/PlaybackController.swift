@@ -205,6 +205,11 @@ public final class AVPlayerController: PlaybackController {
     @ObservationIgnored private var replacingItem = false
     /// Looks in a row at which the player did something else than this controller asked for, and when it was last stopped that way.
     @ObservationIgnored private var looksPastUs = 0
+    /// The jump under way, by its number and place (`seek`).
+    @ObservationIgnored private var jump = 0
+    @ObservationIgnored private var jumpTarget: Double?
+    /// Looks in a row at which an unfinished download stood still where its data end (`endWithTheData`).
+    @ObservationIgnored private var looksAtTheEnd = 0
     @ObservationIgnored private var stoppedByOthers: ContinuousClock.Instant?
 
     init(session: PlaybackSession, item: AVPlayerItem, path: PlaybackPath) {
@@ -251,6 +256,9 @@ public final class AVPlayerController: PlaybackController {
     }
 
     private func refresh() {
+        // AVPlayer waits without end for a place that an unfinished download doesn't have: the jump is taken back, and `seek` goes to the last
+        // place there is.
+        if let jumpTarget, withinTheData(jumpTarget) < jumpTarget { item.cancelPendingSeeks() }
         followExternalPlayback()
         currentTime = max(item.currentTime().seconds.isFinite ? item.currentTime().seconds : 0, 0)
         session.notePlayhead(currentTime)
@@ -267,10 +275,27 @@ public final class AVPlayerController: PlaybackController {
                 state = .ended
             } else if state == .loading { state = .ready }
             else if state == .playing, player.timeControlStatus == .paused, wantedRate == 0 { state = .paused }
+            endWithTheData()
             followOthers()
         default: break
         }
     }
+
+    /// An unfinished download is over where its data end. AVPlayer does not say so: it stands still and waits for pictures the file never had,
+    /// for as long as the file says it lasts (the app's Jira EGA-261). At rest counts within two seconds of that place, after a second of it:
+    /// just after a jump the player rests for a moment too.
+    private func endWithTheData() {
+        guard state == .playing, let end = session.dataEnd, currentTime >= end - 2 else { looksAtTheEnd = 0; return }
+        looksAtTheEnd = player.timeControlStatus == .playing && currentTime < end - 0.05 ? 0 : looksAtTheEnd + 1
+        guard looksAtTheEnd >= 10 || currentTime >= end - 0.02 else { return }
+        looksAtTheEnd = 0
+        wantedRate = 0
+        player.pause()
+        state = .ended
+    }
+
+    /// The nearest place an unfinished download has: a jump behind its data goes to their last half second.
+    private func withinTheData(_ time: Double) -> Double { session.dataEnd.map { min(time, max($0 - 0.5, 0)) } ?? time }
 
     /// The player was stopped or started past this controller: by the button of Picture in Picture or of `AVPlayerView`, by the system when the
     /// app left the screen or a call came in. The state follows, or the film would stand still while its host says that it plays (the app's
@@ -315,8 +340,18 @@ public final class AVPlayerController: PlaybackController {
     }
 
     public func seek(to time: TimeInterval) async {
-        let target = min(max(time, 0), duration ?? .greatestFiniteMagnitude)
+        var target = withinTheData(min(max(time, 0), duration ?? .greatestFiniteMagnitude))
+        jump += 1
+        let mine = jump
+        jumpTarget = target
         await item.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        // Only the jump itself found out that the file has nothing there.
+        while mine == jump, withinTheData(target) < target {
+            target = withinTheData(target)
+            jumpTarget = target
+            await item.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        if mine == jump { jumpTarget = nil }
         currentTime = target
         if state == .ended { state = .paused }
         // After a jump too: the picture goes on as soon as the first piece there has arrived.

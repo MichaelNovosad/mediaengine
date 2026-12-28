@@ -285,6 +285,80 @@ struct SoftwareControllerPlaybackTests {
         #expect(await waitUntil(10) { player.state == .playing && player.currentTime < duration - 0.5 }, "Play after the end starts again")
     }
 
+    /// The first part of a file whose index sits at its end, with the length its header states changed to `stated` seconds.
+    private func unfinished(_ name: String, part: Double, stated: Double?) throws -> URL {
+        var data = try Fixture.data(name)
+        data = data.prefix(Int(Double(data.count) * part))
+        if let stated {
+            let field = try #require(data.range(of: Data([0x44, 0x89, 0x88])), "no Duration element of 8 bytes")       // milliseconds
+            data.replaceSubrange(field.upperBound..<field.upperBound + 8, with: withUnsafeBytes(of: (stated * 1000).bitPattern.bigEndian) { Data($0) })
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("unfinished-\(UUID().uuidString).mkv")
+        try data.write(to: url)
+        return url
+    }
+
+    @Test("an unfinished download ends where its data end, played on from the start or after a jump behind them", .timeLimit(.minutes(1)), arguments: [nil, 90.0, 600.0])
+    func unfinishedDownload(stated: Double?) async throws {
+        let url = try unfinished("fixture-subs-long", part: 0.5, stated: stated)          // about 7 of 14 s
+        defer { try? FileManager.default.removeItem(at: url) }
+        let session = try await PlaybackSession(url: url)
+        let player = try await session.makeController()
+        player.isMuted = true
+        defer { player.close() }
+        #expect(await waitUntil(10) { player.state == .ready })
+        player.play()
+        #expect(await waitUntil(20) { player.state == .ended }, "\(player.state) at \(player.currentTime) of \(player.duration ?? 0) s, data to \(session.dataEnd ?? -1)")
+        #expect(player.currentTime > 4.5 && player.currentTime < 8.5, "ended at \(player.currentTime) s")
+        #expect(abs((player.duration ?? 0) - (stated ?? 14)) < 0.5, "the length stays the stated one")
+        // Again from the start, and to a place the file never had.
+        player.play()
+        #expect(await waitUntil(10) { player.state == .playing && player.currentTime > 0.3 && player.currentTime < 4 }, "\(player.state) at \(player.currentTime)")
+        await player.seek(to: (stated ?? 14) - 2)
+        #expect(await waitUntil(10) { player.state == .ended }, "\(player.state) at \(player.currentTime)")
+        #expect(player.currentTime > 4.5 && player.currentTime < 8.5, "ended at \(player.currentTime) s")
+    }
+
+    @Test("how far a file goes: the first read that came to its end says it, a jump that missed does not")
+    func reach() {
+        var reach = RemuxSession.Reach()
+        reach.note(last: 6.1, finished: false, windowStart: 0, planned: 90)
+        #expect(reach.end == nil)
+        reach.note(last: nil, finished: true, windowStart: 84, planned: 90)          // a jump behind the end: somewhere before it
+        #expect(reach.end == 84)
+        reach.note(last: 6.9, finished: true, windowStart: 6, planned: 90)
+        #expect(reach.end == 6.9)
+        reach.note(last: 6.9, finished: true, windowStart: 12, planned: 90)
+        #expect(reach.end == 6.9)
+        // A whole file, a little shorter than it says.
+        var whole = RemuxSession.Reach()
+        whole.note(last: 88.5, finished: true, windowStart: 84, planned: 90)
+        #expect(whole.end == nil)
+        // A jump that found nothing in the middle of a file whose index is damaged: packets behind that place take it back, before or after.
+        var missed = RemuxSession.Reach()
+        missed.note(last: nil, finished: true, windowStart: 30, planned: 90)
+        missed.note(last: 42, finished: false, windowStart: 36, planned: 90)
+        #expect(missed.end == nil)
+        missed.note(last: nil, finished: true, windowStart: 30, planned: 90)
+        #expect(missed.end == nil)
+    }
+
+    @Test("a jump behind the data of an unfinished download that has not played yet goes to its last half second", .timeLimit(.minutes(1)),
+          arguments: [(90.0, 88.0), (90, 40), (3600, 3000)])
+    func jumpBehindTheData(stated: Double, target: Double) async throws {
+        let url = try unfinished("fixture-subs-long", part: 0.5, stated: stated)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let session = try await PlaybackSession(url: url)
+        let player = try await session.makeController()
+        player.isMuted = true
+        defer { player.close() }
+        #expect(await waitUntil(10) { player.state == .ready })
+        let began = ContinuousClock.now
+        await player.seek(to: target)
+        #expect(ContinuousClock.now - began < .seconds(5), "the jump took \(ContinuousClock.now - began), data to \(session.dataEnd ?? -1)")
+        #expect(player.currentTime > 4.5 && player.currentTime < 8.5, "at \(player.currentTime) s, data to \(session.dataEnd ?? -1)")
+    }
+
     @Test("the time stream is quiet while the film does not play, gives the new time after a jump, and runs while it plays")
     func quietWhilePaused() async throws {
         let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))

@@ -550,6 +550,30 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
     /// Whether the session serves this stream (used by tests and the player item builder).
     func hasOutput(_ stream: Int) -> Bool { outputs[stream] != nil }
 
+    /// Where the packets of an unfinished download end, on the player's timeline: known once a read came to the end of a file that stops well
+    /// before the length it states. `nil` before that, and for a whole file.
+    var dataEnd: Double? { reach.withLock { $0.end } }
+    private let reach = Mutex(Reach())
+
+    /// How far the file's packets go, as far as the windows read so far tell (seconds of the player's timeline).
+    struct Reach {
+        private(set) var end: Double?
+        private(set) var farthest = -Double.infinity
+
+        /// A window was read. `last`: the end of its last packet, `nil` when it had none. `finished`: the read came to the end of the file.
+        mutating func note(last: Double?, finished: Bool, windowStart: Double, planned: Double) {
+            if let last { farthest = max(farthest, last) }
+            // Packets behind the end known so far: a jump had missed (a damaged index), the file goes on.
+            if let known = end, farthest > known + 0.5 { end = nil }
+            // Without a packet the end is somewhere before the window; the earliest such place counts, unless packets were read behind it.
+            let place = last ?? windowStart
+            guard finished, place < planned - Self.tolerance, place > farthest - 0.5 else { return }
+            end = min(end ?? .infinity, place)
+        }
+        /// A whole file's last picture or sound often ends a little before the length the file states.
+        static let tolerance = 2.0
+    }
+
     /// The controller's playing time (seconds on the plan's timeline).
     func notePlayhead(_ seconds: Double) {
         guard seconds.isFinite else { return }
@@ -916,6 +940,10 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
                 return try fragment(for: key)
             }
         }
+        // Behind the data of an unfinished download there is no piece: AVPlayer, which loads ahead, breaks down over one without a picture and a
+        // sound, and stood still long before the film got there. Without an answer it plays what it has. (Sound alone, for the engine's own
+        // player, often ends before the picture and keeps its empty pieces.)
+        if videoIndex != nil, let end = dataEnd, plan.segments[number].start >= end - mediaShift - 0.0005 { return nil }
         readAhead(after: number, stream: stream, epoch: epoch)
         return data.map { Resource(data: $0, contentType: output.kind == .video ? "video/mp4" : "audio/mp4") }
     }
@@ -1105,6 +1133,8 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
         let videoStartTicks = videoIndex.map { reader.timeBase($0).ticks(seconds: segment.start) }
         let isLast = number == plan.segments.count - 1
         var read = 0
+        var lastSeconds: Double?
+        var finished = false
 
         while !(videoDone && audioDone.count == audioIndices.count) {
             if cancellation.isCancelled { throw MediaError.cancelled }
@@ -1115,7 +1145,7 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
                 if let superseded, superseded() { throw GaveWay(wanted: nil) }
             }
             read += 1
-            guard let packet = try reader.next() else { break }
+            guard let packet = try reader.next() else { finished = true; break }
             if overlayStreams.contains(packet.stream) {
                 let base = reader.timeBase(packet.stream)
                 overlayEvents[packet.stream, default: []].append(
@@ -1124,6 +1154,7 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
             if subtitleCodecs[packet.stream] != nil { record(subtitle: packet); continue }
             guard outputs[packet.stream] != nil else { continue }
             let seconds = reader.timeBase(packet.stream).seconds(packet.pts)
+            lastSeconds = max(lastSeconds ?? seconds, seconds + reader.timeBase(packet.stream).seconds(max(packet.duration, 0)))
 
             if packet.stream == videoIndex {
                 if !videoStarted {
@@ -1149,6 +1180,10 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
             }
         }
 
+        // A play list of several files has its own rules for a part that is missing.
+        if timeline == nil, let planned = plan.segments.last?.end {
+            reach.withLock { $0.note(last: lastSeconds.map { $0 + mediaShift }, finished: finished, windowStart: segment.start + mediaShift, planned: planned + mediaShift) }
+        }
         if let videoIndex, let reorder, var video = packets[videoIndex] {
             reorder.repair(&video)
             packets[videoIndex] = video

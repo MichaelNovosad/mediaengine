@@ -166,6 +166,12 @@ toolchain; none blocks the release.
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 
 ### Done (newest first; date, what, evidence)
+- 2026-12-28 **An unfinished download ends where its data end** (the app's Jira EGA-261). A file cut off in the middle keeps the length its header
+  states; the pieces behind its data were served empty, AVPlayer broke down over the first of them ("MoofManifold", -12318) and stood still for ever,
+  some films before their first picture. `RemuxSession.Reach` remembers where the packets end (`dataEnd`), pieces behind it are answered with "not
+  found", and `AVPlayerController` ends the film there; a jump behind it goes to the last half second. A jump that finds nothing in the middle of a
+  whole file (a damaged index) does not count as its end. Checked: `unfinishedDownload` (14, 90 and 600 s stated), `jumpBehindTheData`, `reach`, and
+  212 tests of the session, controller, remuxer, sound and subtitle suites. Not checked: a real cut-off film, a device.
 - 2026-12-28 **The pauses between tries at a server last as long as they say** (the app's Jira EGA-261). `HTTPByteSource.pause` counted steps of 50 ms; in
   a process of background priority each step took several times longer, so a film whose server failed was given up after 20 s to a minute instead of
   4 to 8 s. It now ends at a time. Checked: the 11 tests of the network byte sources; the app's `TroubledServerTests`.

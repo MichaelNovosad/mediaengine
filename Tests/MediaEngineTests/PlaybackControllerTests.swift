@@ -434,7 +434,8 @@ struct SoftwareControllerPlaybackTests {
         #expect(player.player.rate == -0.5)
         player.setRate(-2)
         #expect(player.player.rate == -2)
-        #expect(await waitUntil(10) { player.state == .paused }, "\(player.state) at \(player.currentTime)")
+        #expect(await waitUntil(10) { player.state == .paused },
+                "\(player.state) at \(player.currentTime), rate \(player.player.rate), \(player.player.timeControlStatus.rawValue) \(player.player.reasonForWaitingToPlay?.rawValue ?? "")")
         #expect(player.currentTime <= 0.1, "paused at the start, not ended: \(player.currentTime)")
         try await Task.sleep(for: .milliseconds(500))
         #expect(player.state == .paused && player.player.rate == 0)

@@ -259,8 +259,8 @@ public final class AVPlayerController: PlaybackController {
         endWatcher = Task { @MainActor [weak self, item] in
             for await _ in NotificationCenter.default.notifications(named: AVPlayerItem.didPlayToEndTimeNotification, object: item) {
                 guard let self, self.state != .failed else { continue }
-                // Backwards, the same word means the film's start.
-                if self.wantedRate < 0 { self.stopAtTheStart(); continue }
+                // Backwards, the same word means the film's start, also when `refresh` was there first and has paused the film.
+                if self.wantedRate < 0 || item.currentTime().seconds <= 0.1 { self.stopAtTheStart(); continue }
                 self.currentTime = max(item.currentTime().seconds.isFinite ? item.currentTime().seconds : self.currentTime, 0)
                 self.state = .ended
             }
@@ -289,6 +289,7 @@ public final class AVPlayerController: PlaybackController {
             if state != .failed { error = MediaError.engine(detail: item.error.map { "\($0)" } ?? "the player failed"); state = .failed }
         case .readyToPlay:
             stopAtTheStart()
+            wakeBackwards()
             let finished = (duration.map { currentTime >= $0 - 0.1 } ?? false) && player.rate == 0 && state != .ready
             if finished || (state == .playing && player.rate == 0 && item.duration.isNumeric && item.currentTime() >= item.duration - CMTime(value: 1, timescale: 10)) {
                 state = .ended
@@ -300,11 +301,32 @@ public final class AVPlayerController: PlaybackController {
         }
     }
 
-    /// The film played backwards to its start: it is paused there, not ended.
+    /// The film played backwards to its start: it is paused there, not ended. The time is the start's before anyone hears of the pause: the last
+    /// one read is up to a tenth of a second old, which is 0.3 s of a film at three times the speed.
     private func stopAtTheStart() {
-        guard state == .playing, wantedRate < 0, player.rate == 0, item.currentTime().seconds <= 0.1 else { return }
+        let time = item.currentTime().seconds
+        guard state == .playing, wantedRate < 0, player.rate == 0, time <= 0.1 else { return }
+        currentTime = max(time, 0)
         pause()
     }
+
+    /// Backwards, the system's player now and then says that it plays and stands still: after a jump and two changes of speed right after it (10
+    /// of 32 test runs, 2026-12-29). Told once more, it goes on.
+    private func wakeBackwards() {
+        guard state == .playing, wantedRate < 0, jumpTarget == nil, player.timeControlStatus == .playing, currentTime == backwardsAt.time else {
+            backwardsAt = (currentTime, 0)
+            return
+        }
+        backwardsAt.looks += 1
+        guard backwardsAt.looks >= 5 else { return }
+        backwardsAt.looks = 0
+        Self.logger.notice("Stands still backwards at \(self.currentTime, privacy: .public) s: told to play again")
+        player.pause()
+        player.playImmediately(atRate: wantedRate)
+    }
+
+    /// Where the film played backwards was at the last look, and how often in a row it was there.
+    @ObservationIgnored private var backwardsAt: (time: TimeInterval, looks: Int) = (0, 0)
 
     /// An unfinished download is over where its data end. AVPlayer does not say so: it stands still and waits for pictures the file never had,
     /// for as long as the file says it lasts (the app's Jira EGA-261). At rest counts within two seconds of that place, after a second of it:

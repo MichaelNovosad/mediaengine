@@ -4,6 +4,10 @@
 
 ## Right now
 
+- **2026-12-29: two faults of playing backwards fixed** (the app's EGA-274). At the film's start the player was paused with a time up to 0.1 s
+  old, and the system's late word that the film "ended" could count as its end (2 of 12 test runs failed, 0 of 24 since). After a jump and two
+  quick changes of speed the system's player said that it played and stood still (10 of 32 runs); it is told once more now (0 of 24, woken 11
+  times). Exported to `dist/package`.
 - **2026-12-09: every library is built for OS 26** (Part 3, Done 2026-12-09): FFmpeg's three variants, dav1d and LibASS at minimum 26.0,
   three slices; the "built for newer version 27.0" link warnings are gone. More chapter names for the app's Play Next (Part 4): Done
   2026-12-09.

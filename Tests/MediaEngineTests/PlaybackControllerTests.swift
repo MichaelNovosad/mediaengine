@@ -478,6 +478,27 @@ struct SoftwareControllerPlaybackTests {
         #expect(player.state == .paused && player.player.rate == 0, "its own pause stays")
     }
 
+    @Test("prepared, a film stands still at its place and then starts there; one that plays or is closed meanwhile is left alone (the app's EGA-275)",
+          .timeLimit(.minutes(1)))
+    func prepared() async throws {
+        let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))
+        let player = try #require(try await session.makeController() as? AVPlayerController)
+        player.isMuted = true
+        await player.seek(to: 1)
+        await player.prepareToPlay()
+        #expect(player.player.rate == 0 && player.state != .playing && abs(player.currentTime - 1) < 0.1, "\(player.state) at \(player.currentTime)")
+        player.play()
+        #expect(await waitUntil(5) { player.player.timeControlStatus == .playing && player.currentTime > 1.1 })
+        await player.prepareToPlay()
+        #expect(player.player.rate == 1 && player.state == .playing, "one that plays goes on")
+        player.pause()
+        let preparing = Task { await player.prepareToPlay() }
+        await Task.yield()
+        player.close()
+        await preparing.value                                   // comes back, also without a film
+        #expect(player.player.rate == 0)
+    }
+
     @Test("a file that cannot be played gives no controller")
     func unsupported() async throws {
         let session = try await PlaybackSession(url: Fixture.url("fixture-licensed-audio"))

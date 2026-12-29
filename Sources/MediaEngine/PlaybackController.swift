@@ -372,6 +372,20 @@ public final class AVPlayerController: PlaybackController {
         state = .playing
     }
 
+    /// Loads and decodes the first pictures at the place the film stands, still paused, so that `play()` starts there at once. For a player that
+    /// takes another one's place on the screen: with a start waiting for these first pictures, AVPlayer changes its layer while it holds a lock
+    /// of its own; the main thread, which asks it for its rate at that moment, waits for the lock, and the app stands still for good (the app's
+    /// Jira EGA-275: 9 of 137 changes in the simulator, none of 1,580 with this). Five seconds at most: a file far away loads slowly.
+    public func prepareToPlay() async {
+        guard player.rate == 0, player.status == .readyToPlay, item.status != .failed, !player.isExternalPlaybackActive else { return }
+        let limit = Task { [player] in
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { player.cancelPendingPrerolls() }
+        }
+        defer { limit.cancel() }
+        _ = await player.preroll(atRate: playableSpeed)
+    }
+
     public func pause() {
         player.pause()
         looksPastUs = 0
@@ -507,6 +521,7 @@ public final class AVPlayerController: PlaybackController {
         await next.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         currentTime = time
         if playing {
+            await prepareToPlay()
             wantedRate = playableSpeed
             player.playImmediately(atRate: wantedRate)
             state = .playing

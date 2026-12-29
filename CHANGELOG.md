@@ -24,6 +24,7 @@ All notable changes. The project follows `docs/VERSIONING.md`. Dates are the day
 - Legacy containers: AVI, FLV, RealMedia, OGM, ASF, MPEG-PS and MPEG-TS probe, plan and play.
 - An AVI with Motion JPEG and no sound or PCM sound plays through AVPlayer as it is, from a file on the device only.
 - `PlaybackController.setRate` takes speeds up to 4 for a film the system's player can scan by itself (`AVPlayerItem.canPlayFastForward`); others stay at 2.
+- `AVPlayerController.prepareToPlay()` loads the first pictures while the film is paused, for a player that takes another one's place on the screen.
 - `MediaInfo.isIncomplete` flags a cut-off Matroska download.
 
 ### Licences and release

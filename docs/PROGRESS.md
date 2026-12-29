@@ -4,6 +4,11 @@
 
 ## Right now
 
+- **2026-12-29: `AVPlayerController.prepareToPlay()`** (the app's EGA-275). A player that took another one's place on the same layer and was started
+  before its preroll was done could deadlock inside AVFoundation: the end of the preroll starts it with the player's lock held and posts the layer's
+  readiness, which asks the AVPlayer's queue, held by the main thread, which waits for that lock (`sample`: `fpfs_SetRateWithFadeInternal` against
+  `rateStateByUpdatingBasedOnFigPlayer`). 9 of 137 changes in the app hung, none of 1,580 with the preroll first. Used when AirPlay ends too.
+  Exported to `dist/package`.
 - **2026-12-29: two faults of playing backwards fixed** (the app's EGA-274). At the film's start the player was paused with a time up to 0.1 s
   old, and the system's late word that the film "ended" could count as its end (2 of 12 test runs failed, 0 of 24 since). After a jump and two
   quick changes of speed the system's player said that it played and stood still (10 of 32 runs); it is told once more now (0 of 24, woken 11

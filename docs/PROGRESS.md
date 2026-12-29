@@ -4,6 +4,11 @@
 
 ## Right now
 
+- **2026-12-29: the libraries carry their symbols** (the app's EGA-278). `package-xcframework.sh` and `package-subtitle-xcframework.sh` made dSYMs
+  but left them in `build/`; now each XCFramework holds them (`-debug-symbols`), Xcode puts them into an app's archive, and App Store Connect no
+  longer says "Upload Symbols Failed". The XCFrameworks there were packed again from the same binaries: nothing was compiled, the UUIDs are the same.
+  Exported to `dist/package` (12 dSYMs, 160 MB more). For a customer's copy: the symbols name this Mac's folders; build with
+  `-ffile-prefix-map` first, or leave them out.
 - **2026-12-29: `AVPlayerController.prepareToPlay()`** (the app's EGA-275). A player that took another one's place on the same layer and was started
   before its preroll was done could deadlock inside AVFoundation: the end of the preroll starts it with the player's lock held and posts the layer's
   readiness, which asks the AVPlayer's queue, held by the main thread, which waits for that lock (`sample`: `fpfs_SetRateWithFadeInternal` against
@@ -170,7 +175,7 @@ toolchain; none blocks the release.
   (measured: the heaviest effects scene renders in 2 to 5 ms at 1080p and 4K, no need), the ASan flake in `PlayListPlaybackTests` (not seen again in 5
   runs; the failure message now carries the player's reason).
 - **Release process (owner, lawyer, Apple account):** EULA (LIC-5), licence decision D-E1 (LIC-7), lawyer review of `docs/PATENT_PROFILES.md`
-  (LIC-6), code signing and App Store validation of an app that embeds the frameworks (BLD-4), dSYM archive per release (BLD-8), delivery
+  (LIC-6), code signing and App Store validation of an app that embeds the frameworks (BLD-4), delivery
   channel rehearsal (E-S5, DST-1 to DST-5), support terms (DOC-4, PRF-6), the first `diagnose-api-breaking-changes` run (API-9), AirPlay and
   Picture in Picture on devices (E-S4, RMX-10, SWD-2), phone performance (RMX-6, SWD-3, E-S6), visionOS on a headset (PLT-3).
 

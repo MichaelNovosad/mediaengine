@@ -101,7 +101,7 @@ make_framework() {
   fi
 
   mkdir -p "$BUILD/dsyms-subs/$slice"
-  dsymutil "$content/$FW" -o "$BUILD/dsyms-subs/$slice/$FW.framework.dSYM" 2>/dev/null || true
+  dsymutil "$content/$FW" -o "$BUILD/dsyms-subs/$slice/$FW.framework.dSYM" 2>/dev/null || die "no symbols for $FW ($slice)"
   strip -x "$content/$FW"
   codesign --force --sign - --timestamp=none "$fwdir" >/dev/null
 }
@@ -114,8 +114,9 @@ printf '@import LibASS;\nint main(void){ return ass_library_version() > 0 ? 0 : 
 xcrun --sdk macosx clang -fmodules -fsyntax-only -Werror=incomplete-umbrella -F "$out/macos" "$BUILD/work/smoke-subs.m"
 
 log "create xcframework"
+# With the symbols inside: see package-xcframework.sh.
 args=""
-for s in $SLICES; do args="$args -framework $out/$s/$FW.framework"; done
+for s in $SLICES; do args="$args -framework $out/$s/$FW.framework -debug-symbols $BUILD/dsyms-subs/$s/$FW.framework.dSYM"; done
 # shellcheck disable=SC2086
 xcodebuild -create-xcframework $args -output "$BUILD/$FW.xcframework" | tail -2
 log "done: $BUILD/$FW.xcframework"

@@ -31,6 +31,7 @@ All notable changes. The project follows `docs/VERSIONING.md`. Dates are the day
 - `MediaEngine.acknowledgements` (generated from the pins), source pack and `BUILD-INFO.txt`, the procedure and a test for replacing
   `FFmpegLGPL.framework`, patent profile document (draft), licence decision memo (open).
 - DocC with a tutorial and articles; `Samples/QuickStart` for iOS and macOS.
+- The XCFrameworks carry their dSYMs, so an app's archive has them and crash reports name the functions.
 
 ### Quality
 - 64 official VP8, VP9 and AV1 conformance streams decode bit-exact; unit, playback, resource and sanitizer passes in `scripts/verify.sh`;

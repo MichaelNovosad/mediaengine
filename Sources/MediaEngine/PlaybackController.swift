@@ -410,9 +410,7 @@ public final class AVPlayerController: PlaybackController {
     public var audioChoices: [TrackChoice] { session.audioChoices }
     public var subtitleChoices: [TrackChoice] {
         let system = session.subtitleChoices
-        let overlayIDs = Set(session.overlayChoices.map(\.id))
         let engineOnly = session.overlayChoices.filter { $0.isBitmap && !system.map(\.id).contains($0.id) }
-        _ = overlayIDs
         return system + engineOnly
     }
 

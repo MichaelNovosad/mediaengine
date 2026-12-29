@@ -537,6 +537,9 @@ public final class AVPlayerController: PlaybackController {
         // The player lets go of the item before the local server stops: a paused item still loads pieces, and those requests went to a
         // server that was gone ("Connection refused" to 127.0.0.1 in the log, 2026-11-08).
         player.replaceCurrentItem(with: nil)
+        // An item of a file that the system reads itself keeps the file open: an empty one takes its place, so that whoever still holds this
+        // closed player holds no file (the app's Jira EGA-277: a drive with an open file cannot be ejected).
+        item = AVPlayerItem(asset: AVMutableComposition())
         overlay?.close()
         session.close()
     }

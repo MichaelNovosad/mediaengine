@@ -268,13 +268,13 @@ public final class PlaybackSession: @unchecked Sendable {
         state.withLock { $0.preparation = handler }
     }
 
-    /// Stops the local server and releases the file. The player item stops working.
+    /// Stops the local server and releases the file, and those of linked segments, whoever still holds the session. The player item stops working.
     public func close() {
-        let (server, remux, folders, preview) = state.withLock { state -> (LoopbackServer?, RemuxSession?, [URL], PreviewMaker?) in
+        let (server, remux, folders, preview, linked) = state.withLock { state -> (LoopbackServer?, RemuxSession?, [URL], PreviewMaker?, [MediaSource]) in
             state.isClosed = true
             state.preparation = nil                 // a host's handler that keeps this session would keep it, and its file, for good
             defer { state.server = nil; state.remux = nil; state.scopedFolders = []; state.preview = nil }
-            return (state.server, state.remux, state.scopedFolders, state.preview)
+            return (state.server, state.remux, state.scopedFolders, state.preview, Array(state.linkedSources.values))
         }
         cancellation.cancel()
         source.byteSource.cancelPendingReads()               // before anything waits for one
@@ -284,6 +284,7 @@ public final class PlaybackSession: @unchecked Sendable {
         // The source this session was made from goes with it: its network connection closes now, and nothing that still reads
         // (a subtitle window, a frame for a picture) opens a new one for a movie that is gone (app owner, 2026-11-12).
         source.byteSource.close()
+        linked.forEach { $0.byteSource.close() }
         folders.forEach { $0.stopAccessingSecurityScopedResource() }
     }
 

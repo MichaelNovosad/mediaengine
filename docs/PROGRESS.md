@@ -4,6 +4,17 @@
 
 ## Right now
 
+- **2026-12-30: closing a session lets its file go** (the app's EGA-277). `FileByteSource` had no `close()` of its own: the file stayed open until
+  the last reference to the source went, and an app whose screen held a closed player a little longer held the file with it (a drive with an open
+  file cannot be ejected). `close()` now closes the file as soon as no read is under way, on a thread of its own, because closing a file on a
+  server that stopped answering waits; reads after it fail with `MediaError.cancelled`. `PlaybackSession.close()` closes the files of linked segments
+  too, and a closed `AVPlayerController` holds an empty item: the system keeps a file open that it plays by itself. A `MediaSource` that was used by a closed session cannot be used for another one, as with sources on a network before. Checked in
+  extended-plus: 55 tests around sources, sessions, copies, discs and play lists; in core the known failures of `MP4CopyTests` and
+  `BlurayTitleTests.remuxes` are the same with and without this. Exported to `dist/package`.
+  Seen on the way: once in 21 runs AVFoundation 27 gave a remuxed film three subtitle options for its one track (`QuickStartTests`, which counted
+  them; believed to be tracks the system makes itself, as the SDK's `AVPlayerItem.h` describes). The engine finds its tracks by name, so nothing goes
+  wrong there. For a file the system plays by itself whose tracks have no names, `option(for:in:of:)` goes by position and count: an added option
+  would make that choice fail. Not seen, not changed.
 - **2026-12-29: the libraries carry their symbols** (the app's EGA-278). `package-xcframework.sh` and `package-subtitle-xcframework.sh` made dSYMs
   but left them in `build/`; now each XCFramework holds them (`-debug-symbols`), Xcode puts them into an app's archive, and App Store Connect no
   longer says "Upload Symbols Failed". The XCFrameworks there were packed again from the same binaries: nothing was compiled, the UUIDs are the same.

@@ -16,6 +16,25 @@ private func readAll(_ source: some ByteSource, at offset: Int64, count: Int) th
     return Array(bytes.prefix(read))
 }
 
+/// Whether this process has the file open.
+private func isOpen(_ url: URL) -> Bool {
+    let wanted = url.resolvingSymlinksInPath().path(percentEncoded: false)
+    return (0..<getdtablesize()).contains { descriptor in
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard fcntl(descriptor, F_GETPATH, &path) == 0 else { return false }
+        return URL(fileURLWithPath: String(cString: path)).resolvingSymlinksInPath().path(percentEncoded: false) == wanted
+    }
+}
+
+/// Files are let go on a thread of their own, a moment after `close()`.
+private func isLetGo(_ url: URL) async -> Bool {
+    for _ in 0..<250 {
+        if !isOpen(url) { return true }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    return false
+}
+
 @Suite("Byte sources")
 struct ByteSourceTests {
     let sample = Data((0..<10_000).map { UInt8(truncatingIfNeeded: $0 &* 7) })
@@ -53,6 +72,86 @@ struct ByteSourceTests {
             return try await group.reduce(into: [Bool]()) { $0.append($1) }
         }
         #expect(results.allSatisfy { $0 })
+    }
+
+    @Test("a closed file source lets the file go while it is still held, and reads no more")
+    func fileSourceCloses() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("bytesource-\(UUID().uuidString).bin")
+        try sample.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let source = try FileByteSource(url: url)
+        #expect(isOpen(url))
+        source.close()
+        source.close()                                  // twice does no harm
+        #expect(await isLetGo(url))
+        #expect(throws: MediaError.self) { try readAll(source, at: 0, count: 10) }
+        #expect(source.length == 10_000)
+    }
+
+    @Test("a file source closed while threads read gives right bytes or an error, never another file's")
+    func fileSourceClosesWhileRead() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bytesource-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let film = folder.appendingPathComponent("film.bin"), other = folder.appendingPathComponent("other.bin")
+        try Data(repeating: 0xA1, count: 1 << 20).write(to: film)
+        try Data(repeating: 0x5E, count: 1 << 20).write(to: other)
+        for _ in 0..<20 {
+            let source = try FileByteSource(url: film)
+            try await withThrowingTaskGroup(of: Bool.self) { group in
+                for _ in 0..<6 {
+                    group.addTask {
+                        try await onThread {
+                            while let bytes = try? readAll(source, at: 0, count: 1 << 16) {
+                                if bytes.count != 1 << 16 || bytes.contains(where: { $0 != 0xA1 }) { return false }
+                            }
+                            return true
+                        }
+                    }
+                }
+                group.addTask {
+                    try await onThread {
+                        source.close()
+                        // Files opened now get the first free descriptors, the closed one's among them.
+                        let files = try (0..<8).map { _ in try FileByteSource(url: other) }
+                        return try files.allSatisfy { try readAll($0, at: 0, count: 16) == [UInt8](repeating: 0x5E, count: 16) }
+                    }
+                }
+                for try await isRight in group { #expect(isRight) }
+            }
+            #expect(await isLetGo(film))
+        }
+    }
+
+    @Test("a closed session lets its file go while the session is still held")
+    func sessionLetsFileGo() async throws {
+        let film = FileManager.default.temporaryDirectory.appendingPathComponent("bytesource-\(UUID().uuidString).mkv")
+        try FileManager.default.copyItem(at: Fixture.url("fixture-basic"), to: film)
+        defer { try? FileManager.default.removeItem(at: film) }
+        let session = try await PlaybackSession(source: MediaSource(url: film))
+        _ = try await session.makePlayerItem()
+        #expect(isOpen(film))
+        session.close()
+        #expect(await isLetGo(film))
+        withExtendedLifetime(session) {}
+    }
+
+    /// The system opens a file it plays by itself, so there the item has to go as well as the session's own source.
+    @Test("a closed player lets its film's file go while the player is still held", arguments: ["fixture-basic.mkv", "fixture-native.mp4"])
+    @MainActor
+    func playerLetsFileGo(name: String) async throws {
+        let film = FileManager.default.temporaryDirectory.appendingPathComponent("bytesource-\(UUID().uuidString)-\(name)")
+        try FileManager.default.copyItem(at: Fixture.root.appendingPathComponent("Fixtures/\(name)"), to: film)
+        defer { try? FileManager.default.removeItem(at: film) }
+        let session = try await PlaybackSession(source: MediaSource(url: film))
+        let controller = try await session.makeController()
+        controller.isMuted = true
+        let deadline = ContinuousClock.now + .seconds(10)
+        while controller.state == .loading, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(controller.state == .ready && isOpen(film))
+        controller.close()
+        #expect(await isLetGo(film))
+        withExtendedLifetime(controller) {}
     }
 
     @Test("file source rejects missing files, directories and non-file URLs")

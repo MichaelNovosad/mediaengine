@@ -26,6 +26,7 @@ All notable changes. The project follows `docs/VERSIONING.md`. Dates are the day
 - `PlaybackController.setRate` takes speeds up to 4 for a film the system's player can scan by itself (`AVPlayerItem.canPlayFastForward`); others stay at 2.
 - `AVPlayerController.prepareToPlay()` loads the first pictures while the film is paused, for a player that takes another one's place on the screen.
 - `MediaInfo.isIncomplete` flags a cut-off Matroska download.
+- `PlaybackSession.close()` lets a local film's file go at once, and those of linked segments, whoever still holds the session (`FileByteSource.close()`); a closed `AVPlayerController` has an empty `item`.
 
 ### Licences and release
 - `MediaEngine.acknowledgements` (generated from the pins), source pack and `BUILD-INFO.txt`, the procedure and a test for replacing

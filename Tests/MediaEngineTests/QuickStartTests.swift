@@ -21,8 +21,12 @@ struct QuickStartTests {
         #expect(session.info.playbackPlan.path == .remux)
         let duration = try await item.asset.load(.duration)
         #expect(abs(duration.seconds - 3) < 0.3, "duration \(duration.seconds)")
-        let subtitles = try await item.asset.loadMediaSelectionGroup(for: .legible)      // the file's SRT track, as the system menu sees it
-        #expect(subtitles?.options.count == 1)
+        // The file's SRT track, as the system menu sees it. Not counted: the system may add tracks that it makes itself, from the sound for
+        // example (the 27 SDK's AVPlayerItem.h), and did once in 21 runs on 2026-12-30.
+        #expect(session.subtitleChoices.count == 1)
+        let track = try #require(session.subtitleChoices.first)
+        try await session.select(track, on: item)
+        #expect(await session.selectedChoice(of: .subtitle, on: item) == track)
         session.close()
     }
 

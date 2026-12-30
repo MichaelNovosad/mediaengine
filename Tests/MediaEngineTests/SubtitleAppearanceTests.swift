@@ -137,67 +137,77 @@ struct SubtitleAppearanceTests {
         #expect(shot(renderer).rgba == plain.rgba)
     }
 
-    @Test("a font the app registered from a file, by its family; its missing letters come from the system, an unknown family is Helvetica (EGA-309)")
+    /// A collection of the block font (its letters are rectangles) with families, weights and slants of their own. A name is as long as the font's.
+    private func collection(_ faces: [(family: String, weight: Int, isSlanted: Bool)]) throws -> Data {
+        let block = try Data(contentsOf: Fixture.root.appendingPathComponent("Fixtures/src/BlockFont.ttf"))
+        func bytes(_ value: Int, _ count: Int) -> [UInt8] { (0..<count).reversed().map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
+        func number(_ font: Data, _ at: Int, _ count: Int) -> Int { font[at..<at + count].reduce(0) { $0 << 8 | Int($1) } }
+        func utf16(_ text: String) -> Data { Data(text.utf16.flatMap { bytes(Int($0), 2) }) }
+        let header = 12 + 4 * faces.count, length = (block.count + 3) / 4 * 4
+        var file = Data("ttcf".utf8)
+        file.append(contentsOf: bytes(0x10000, 4) + bytes(faces.count, 4) + faces.indices.flatMap { bytes(header + $0 * length, 4) })
+        for (index, face) in faces.enumerated() {
+            var font = block
+            while let place = font.range(of: utf16("Media Blocks")) { font.replaceSubrange(place, with: utf16(face.family)) }
+            for table in (0..<number(font, 4, 2)).map({ 12 + 16 * $0 }) {
+                let start = number(font, table + 8, 4)
+                if font[table..<table + 4].elementsEqual("OS/2".utf8) {
+                    font.replaceSubrange(start + 4..<start + 6, with: bytes(face.weight, 2))
+                    font.replaceSubrange(start + 62..<start + 64, with: bytes(face.isSlanted ? 1 : 0x40, 2))
+                }
+                font.replaceSubrange(table + 8..<table + 12, with: bytes(start + header + index * length, 4))
+            }
+            file.append(font)
+            file.append(Data(count: length - font.count))
+        }
+        return file
+    }
+
+    @Test("a font file is read by the engine itself; letters it lacks come from the system, and a file that is none or gone changes nothing (EGA-309)")
     func ownFont() async throws {
-        // No computer has this font: its letters are rectangles.
-        let file = Fixture.root.appendingPathComponent("Fixtures/src/BlockFont.ttf") as CFURL
-        CTFontManagerRegisterFontsForURL(file, .process, nil)
-        defer { CTFontManagerUnregisterFontsForURL(file, .process, nil) }
+        let file = Fixture.root.appendingPathComponent("Fixtures/src/BlockFont.ttf")
         let (session, renderer) = try await renderer()
         defer { renderer.close(); session.close() }
         let plain = shot(renderer).rgba
-        renderer.appearance = SubtitleAppearance(font: .georgia, fontFamily: "Media Blocks")
-        let blocks = shot(renderer).rgba
-        #expect(blocks != plain && !renderer.appearance.isStandard)
         renderer.appearance = SubtitleAppearance(font: .georgia)
-        #expect(shot(renderer).rgba != blocks, "not simply Georgia")
-        renderer.appearance = SubtitleAppearance(fontFamily: "No Font Of This Name")
-        #expect(shot(renderer).rgba == plain)
+        let georgia = shot(renderer).rgba
+        renderer.appearance = SubtitleAppearance(font: .georgia, fontFile: file)
+        let blocks = shot(renderer).rgba
+        #expect(blocks != plain && blocks != georgia && !renderer.appearance.isStandard)
+        renderer.appearance = SubtitleAppearance(bold: true, fontFile: file)
+        #expect(shot(renderer).rgba != blocks, "bold")
+        for none in [Fixture.root.appendingPathComponent("Fixtures/src/subtitle-en.srt"), Fixture.root.appendingPathComponent("no such font.ttf")] {
+            #expect(!SubtitleAppearance.isFont(none))
+            renderer.appearance = SubtitleAppearance(font: .georgia, fontFile: none)
+            #expect(shot(renderer).rgba == georgia)
+        }
         renderer.appearance = .standard
         #expect(shot(renderer).rgba == plain)
         let core = try #require(ASSRenderCore(fonts: [], storageSize: nil))
         core.isPlain = true
-        core.setAppearance(SubtitleAppearance(fontFamily: "Media Blocks"))
+        core.setAppearance(SubtitleAppearance(fontFile: file))
         #expect(core.loadScript(Data(CueScript.script(cues: [SubtitleCue(start: 0, end: 2, text: "Привет")]).utf8)))
         #expect(core.render(atMilliseconds: 1000, width: 960, height: 540).rendered != nil)
     }
 
-    /// The block font as the light weight of a family that no file names as its own, like many a font file that is handed around.
-    private func lightFont(family: String) throws -> Data {
-        var font = try Data(contentsOf: Fixture.root.appendingPathComponent("Fixtures/src/BlockFont.ttf"))
-        func bytes(_ value: Int, _ count: Int) -> [UInt8] { (0..<count).reversed().map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
-        let names = [(1, "\(family) Light"), (2, "Regular"), (4, "\(family) Light"), (6, "\(family.filter { $0 != " " })-Light"), (16, family), (17, "Light")]
-        var records: [UInt8] = [], texts: [UInt8] = []
-        for (id, name) in names {
-            let text = name.utf16.flatMap { bytes(Int($0), 2) }
-            records += [3, 1, 0x409, id, text.count, texts.count].flatMap { bytes($0, 2) }
-            texts += text
-        }
-        let table = [0, names.count, 6 + records.count].flatMap { bytes($0, 2) } + records + texts
-        // The table directory: 12 bytes, then 16 for each table (its name, a checksum, where it is and how long).
-        let tables = Int(font[4]) << 8 | Int(font[5])
-        let entry = try #require((0..<tables).map { 12 + 16 * $0 }.first { font[$0..<$0 + 4].elementsEqual("name".utf8) })
-        let padded = table + [UInt8](repeating: 0, count: (4 - table.count % 4) % 4)
-        let sum = stride(from: 0, to: padded.count, by: 4).reduce(0) { sum, at in (sum + padded[at..<at + 4].reduce(0) { $0 << 8 | Int($1) }) & 0xFFFF_FFFF }
-        while font.count % 4 != 0 { font.append(0) }
-        font.replaceSubrange(entry + 4..<entry + 16, with: bytes(sum, 4) + bytes(font.count, 4) + bytes(table.count, 4))
-        return font + padded
-    }
+    @Test("of a file with several fonts the upright one nearest to the regular weight is taken, and a broken file is no font")
+    func fontCollection() async throws {
+        let faces = [("Harbour Thin", 100, false), ("Harbour Slan", 400, true), ("Harbour Book", 500, false), ("Harbour Bold", 700, false)]
+        let file = try collection(faces)
+        #expect(FontFile.family(in: file) == "Harbour Book")
+        #expect(FontFile.family(in: try collection([faces[0]])) == "Harbour Thin")
+        for length in stride(from: 0, to: file.count, by: 97) { _ = FontFile.family(in: file.prefix(length)) }
+        #expect(FontFile.family(in: file.prefix(40)) == nil && FontFile.family(in: Data()) == nil)
 
-    @Test("a family of which there is only a light file is found by the name the system gives it (the app's EGA-309)")
-    func lightFontAlone() async throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).ttf")
-        try lightFont(family: "Harbour Blocks").write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
-        #expect(CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil))
-        defer { CTFontManagerUnregisterFontsForURL(file as CFURL, .process, nil) }
-        #expect(FontNames.forLibass("Harbour Blocks") == "Harbour Blocks Light")
-        #expect(FontNames.forLibass("Georgia") == "Georgia" && FontNames.forLibass("No Font Of This Name") == "No Font Of This Name")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).ttc")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try file.write(to: url)
         let (session, renderer) = try await renderer()
         defer { renderer.close(); session.close() }
-        let plain = shot(renderer).rgba
-        renderer.appearance = SubtitleAppearance(fontFamily: "Harbour Blocks")
-        #expect(shot(renderer).rgba != plain)
+        renderer.appearance = SubtitleAppearance(fontFile: Fixture.root.appendingPathComponent("Fixtures/src/BlockFont.ttf"))
+        let blocks = shot(renderer).rgba
+        renderer.appearance = SubtitleAppearance(fontFile: url)
+        #expect(shot(renderer).rgba == blocks, "the same rectangles")
     }
 
     @Test("bold makes the letters heavier, and a line that ends its own bold goes on in the person's weight (EGA-236)")

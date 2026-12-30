@@ -48,8 +48,8 @@ final class ASSRenderCore {
     private let fonts: [(name: String, data: Data)]
     private let storageSize: CGSize?
     private var letters = SystemLetters()
-    /// The renderer has a font of `letters`.
-    private var hasLetters = false
+    /// The font of `letters` the renderer has.
+    private var lettersFont: Data?
     private var appearance = SubtitleAppearance.standard
     private var track: UnsafeMutablePointer<ASS_Track>?
     private var frameSize = (width: 0, height: 0)
@@ -99,19 +99,24 @@ final class ASSRenderCore {
     /// larger font in place of the old one, because libass uses at most ten fonts for a style; it lets go of a font only with its renderer.
     private func updateLetters() {
         guard letters.isChanged, let data = letters.data() else { return }
-        let font = (name: "SystemLetters.ttf", data: data)
-        guard hasLetters else {
-            Self.add(font, to: library)
-            hasLetters = true
-            return
-        }
+        let isFirst = lettersFont == nil
+        lettersFont = data
+        guard !isFirst else { return Self.add(Self.named(data), to: library) }
+        renewRenderer()
+        setAppearance(appearance)
+    }
+
+    private static func named(_ letters: Data) -> (name: String, data: Data) { ("SystemLetters.ttf", letters) }
+
+    /// A renderer that knows the fonts there are now. What the appearance sets has to be set again.
+    private func renewRenderer() {
         if let renderer { ass_renderer_done(renderer) }
         ass_clear_fonts(library)
         for font in fonts { Self.add(font, to: library) }
-        Self.add(font, to: library)
+        if let own { Self.add(("OwnFont", own.data), to: library) }
+        if let lettersFont { Self.add(Self.named(lettersFont), to: library) }
         renderer = Self.renderer(library, storageSize: storageSize)
         frameSize = (0, 0)
-        setAppearance(appearance)
     }
 
     deinit {
@@ -171,22 +176,24 @@ final class ASSRenderCore {
     /// the outline of an appearance apply.
     var isPlain = false
 
-    /// The person's own font by the name libass knows (``FontNames``), looked up once for a family.
-    private var known: (family: String, name: String)?
+    /// The person's own font. The renderer has it.
+    private var own: FontFile?
 
-    private func ownFont(_ family: String?) -> String? {
-        guard let family else { return nil }
-        if known?.family != family { known = (family, FontNames.forLibass(family)) }
-        return known?.name
+    private func updateOwnFont(_ file: URL?) {
+        guard isPlain, own?.url != file else { return }
+        let had = own != nil
+        own = file.flatMap(FontFile.init)
+        if had || own != nil { renewRenderer() }
     }
 
     /// The viewer's size and look over the file's styling (see ``SubtitleAppearance``). The next frame is drawn again.
     func setAppearance(_ appearance: SubtitleAppearance) {
         self.appearance = appearance
+        updateOwnFont(appearance.fontFile)
         guard let renderer else { return }
         ass_set_font_scale(renderer, appearance.scale * boost)
         let plain = SubtitleAppearance.Font.helvetica.family
-        let family = isPlain ? ownFont(appearance.fontFamily) ?? appearance.font.family : plain, bold = isPlain && appearance.bold, outline = isPlain ? appearance.outline : .thin
+        let family = isPlain ? own?.family ?? appearance.font.family : plain, bold = isPlain && appearance.bold, outline = isPlain ? appearance.outline : .thin
         var bits: UInt32 = 0
         // The sizes of an override count for a script 288 high, and libass scales them.
         var style = ASS_Style()

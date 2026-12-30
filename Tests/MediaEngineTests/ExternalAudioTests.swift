@@ -294,12 +294,14 @@ struct ExternalAudioPlaybackTests {
         defer { session.close() }
         try session.add(await AudioTrack(url: audioURL("ext-flac.flac"), delay: 2))
         try session.add(await AudioTrack(url: audioURL("ext-ac3.ac3")))
+        // With MP3 passed through, the film stood still (the app's Jira EGA-311).
+        try session.add(await AudioTrack(source: MediaSource(byteSource: DataByteSource(GeneratedSound.mp3())), name: "Dub.mp3"))
         let item = try await session.makePlayerItem()
         let player = AVPlayer(playerItem: item)
         player.isMuted = true
         #expect(await waitUntil(10) { item.status == .readyToPlay }, "\(String(describing: item.error))")
         player.play()
-        for choice in session.audioChoices.suffix(2) {
+        for choice in session.audioChoices.suffix(3) {
             try await session.select(choice, on: item)
             #expect(await session.selectedChoice(of: .audio, on: item) == choice, "\(choice.title)")
             let before = item.currentTime().seconds

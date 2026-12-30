@@ -88,9 +88,10 @@ struct SoundProcessorTests {
     func systemPiecesJoin() throws {
         let (reader, packets) = try allPackets("fixture-basic", stream: 1)               // AAC-LC, mono
         let base = reader.timeBase(1)
-        #expect(AudioTranscoder.systemDecodes(reader.parameters(1)))
+        let format = try #require(SystemAAC(reader.parameters(1)))
+        #expect(format.version == .lc)
         let processor = Gain(1)
-        let transcoder = try AudioTranscoder(parameters: reader.parameters(1), sourceTimeBase: base, processor: processor, systemDecoding: true)
+        let transcoder = try AudioTranscoder(parameters: reader.parameters(1), sourceTimeBase: base, processor: processor, systemAAC: format)
         let cut = try #require(packets.firstIndex { base.seconds($0.pts) >= 1.5 })
         let warmUp = Array(packets[..<cut].filter { base.seconds($0.pts) >= 1.5 - SoundProcessing.warmUp })
         #expect(!warmUp.isEmpty)
@@ -122,7 +123,7 @@ struct SoundProcessorTests {
     func systemDecodingQuiet() throws {
         let (reader, packets) = try allPackets("fixture-basic", stream: 1)
         let transcoder = try AudioTranscoder(parameters: reader.parameters(1), sourceTimeBase: reader.timeBase(1), processor: Gain(1),
-                                             systemDecoding: true)
+                                             systemAAC: SystemAAC(reader.parameters(1)))
         let store = try OSLogStore(scope: .currentProcessIdentifier)
         let before = store.position(date: Date().addingTimeInterval(-0.5))
         _ = try transcoder.transcode(packets, stream: 1)
@@ -203,7 +204,7 @@ struct SoundProcessorTests {
         defer { hevc.close() }
         let ac3 = try #require(hevc.audioChoices.first)
         #expect(hevc.soundProcessorReaches(ac3) == MediaEngine.availableProfiles.contains(.audioFallback), "AC-3 needs the build's decoder")
-        #expect(!SoundProcessing.reaches(makeTrack(kind: .audio, codec: "mp3"), transcodes: false))
+        #expect(SoundProcessing.reaches(makeTrack(kind: .audio, codec: "mp3"), transcodes: true))
     }
 
 }

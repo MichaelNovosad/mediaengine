@@ -83,9 +83,13 @@ public final class PlaybackSession: @unchecked Sendable {
     }
 
     /// Whether ``soundProcessor`` reaches this sound track (only for tracks of ``audioChoices``): tracks the engine converts anyway,
-    /// AAC-LC with up to 5.1 channels, and AC-3 and E-AC-3 when the linked build has their decoders. The others play as they are.
+    /// AAC-LC and HE-AAC with up to 5.1 channels, and AC-3 and E-AC-3 when the linked build has their decoders. The others play as they are.
     public func soundProcessorReaches(_ choice: TrackChoice) -> Bool {
         guard choice.kind == .audio else { return false }
+        // What is served through it, once that is known.
+        if let (remux, processor) = state.withLock({ state in state.remux.map { ($0, state.soundProcessor) } }), processor != nil {
+            return remux.soundCopy(of: choice.id, slot: 0) != nil
+        }
         if choice.isExternal {
             let files = state.withLock { $0.externalAudio }
             let index = choice.id - ServedTracks.externalAudioBase

@@ -7,7 +7,8 @@ All notable changes. The project follows `docs/VERSIONING.md`. Dates are the day
 ### Playing
 - MKV and WebM (H.264, HEVC, hardware AV1, ProRes) play through AVPlayer by repackaging to fragmented MP4 over a local HLS stream: system
   controls, AirPlay, Picture in Picture, HDR10 signalling, seeking through the index, B-frames, damaged files.
-- Audio AVPlayer cannot decode (FLAC, PCM, Opus, Vorbis, MPEG audio layer II, MS and IMA ADPCM) is converted losslessly to ALAC.
+- Audio AVPlayer cannot decode, or not in this form (FLAC, PCM, MP3, Opus, Vorbis, MPEG audio layer II, MS and IMA ADPCM), is converted
+  losslessly to ALAC.
 - Chapters with kinds, ordered chapters and linked segments across files, cover art and Now Playing metadata, track choices and
   preferences, external subtitle and audio files, text subtitles as WebVTT.
 - Full ASS (libass) and picture subtitles (PGS, VobSub, DVB) drawn by the engine through `SubtitleRenderer`; Japanese, Chinese and Korean

@@ -410,7 +410,7 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
             output.source = stream
             outputs[stream] = output
             if let soundProcessor, stream != videoIndex {
-                try addCopies(of: stream, reader: reader, track: track, transcodes: transcodes, first: first[stream] ?? [],
+                addCopies(of: stream, reader: reader, track: track, transcodes: transcodes, first: first[stream] ?? [],
                               shiftSeconds: shiftSeconds, processor: soundProcessor)
             }
         }
@@ -424,7 +424,7 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
             output.source = start.id
             outputs[start.id] = output
             if let soundProcessor {
-                try addCopies(of: start.id, reader: start.reader, track: track, transcodes: start.file.transcodes, first: start.first,
+                addCopies(of: start.id, reader: start.reader, track: track, transcodes: start.file.transcodes, first: start.first,
                               shiftSeconds: shiftSeconds + start.file.delay, processor: soundProcessor)
             }
             let base = start.reader.timeBase(start.file.stream)
@@ -453,8 +453,10 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
             : SoundProcessing.route(codecName: track.codec.name, transcodes: transcodes, parameters: reader.parameters(stream))
         if transcodes || route != .none {
             // Decoded and re-encoded to ALAC: the packets, the init segment and the fragments all use 1/sample-rate.
+            var systemAAC: SystemAAC?
+            if case .system(let format) = route { systemAAC = format }
             let transcoder = try AudioTranscoder(parameters: reader.parameters(stream), sourceTimeBase: sourceBase,
-                                                 processor: route == .none ? nil : processor, systemDecoding: route == .system)
+                                                 processor: route == .none ? nil : processor, systemAAC: systemAAC)
             let timeBase = transcoder.outputTimeBase
             let shift = timeBase.ticks(seconds: shiftSeconds)
             let encodedParameters = try transcoder.makeEncodedParameters()
@@ -468,7 +470,7 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
                 writer: FragmentWriter(trackID: initSegment.trackID, timescale: initSegment.timescale, timeBase: timeBase,
                                        hasCompositionOffsets: false, shift: shift),
                 codecs: "alac", transcoder: transcoder,
-                prerollSeconds: max(AudioTranscoder.prerollSeconds(track.codec.name), route == .none ? 0 : SoundProcessing.warmUp))
+                prerollSeconds: max(transcoder.prerollSeconds, route == .none ? 0 : SoundProcessing.warmUp))
         }
 
         let shift = sourceBase.ticks(seconds: shiftSeconds)
@@ -492,9 +494,10 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
     /// The id of a copy: above every file stream and every added file (10,000 and 20,000 up).
     private static func copyID(source: Int, slot: Int) -> Int { 1_000_000 + slot * 100_000 + source }
 
-    /// The copies of one sound track through the processor, when the processor reaches it (``SoundProcessor``); none otherwise.
+    /// The copies of one sound track through the processor, when the processor reaches it (``SoundProcessor``); none otherwise. Nor when they
+    /// cannot be made: then the track plays as it is, which is better than a film that does not open.
     private func addCopies(of source: Int, reader: any PacketSource, track: Track, transcodes: Bool, first: [MediaPacket],
-                           shiftSeconds: Double, processor: any SoundProcessor) throws {
+                           shiftSeconds: Double, processor: any SoundProcessor) {
         let stream = outputs[source]?.streamIndex ?? source
         guard SoundProcessing.route(codecName: track.codec.name, transcodes: transcodes, parameters: reader.parameters(stream)) != .none
         else {
@@ -503,9 +506,19 @@ final class RemuxSession: @unchecked Sendable, ResourceProvider {
         }
         var ids: [Int] = []
         var window = outputs[source]?.prerollSeconds ?? 0
-        for slot in 0..<Self.soundCopySlots {
-            var copy = try Self.makeOutput(reader: reader, stream: stream, track: track, isVideo: false, transcodes: transcodes,
-                                           first: first, shiftSeconds: shiftSeconds, processor: processor)
+        let made: [Output]
+        do {
+            made = try (0..<Self.soundCopySlots).map { _ in
+                try Self.makeOutput(reader: reader, stream: stream, track: track, isVideo: false, transcodes: transcodes,
+                                    first: first, shiftSeconds: shiftSeconds, processor: processor)
+            }
+        } catch {
+            Self.logger.error("Sound track \(source, privacy: .public) (\(track.codec.name, privacy: .public)) cannot go through the sound processor: \(String(describing: error), privacy: .public)")
+            prerollWindows[source] = window
+            return
+        }
+        for (slot, output) in made.enumerated() {
+            var copy = output
             copy.source = source
             copy.copySlot = slot
             let id = Self.copyID(source: source, slot: slot)

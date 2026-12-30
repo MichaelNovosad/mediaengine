@@ -317,9 +317,13 @@ enum PlaybackPlanner {
             // AAC Main, SSR, LTP; no system decoder); then the engine's own decoder, converted to ALAC (opt-in `audioFallback`).
             if track.codec.appleDecodes == false { return Decision(treatment: .transcodeAudio(.alac), needs: .audioFallback) }
             return Decision(treatment: .passthrough)
-        case "alac", "mp3":
+        case "alac":
             return Decision(treatment: .passthrough)
         case "flac":
+            return Decision(treatment: .transcodeAudio(.alac))
+        case "mp3":
+            // Apple plays MP3 in `.mp3` and `.mov`, but sees no sound track in an MP4 with it, and the pieces of the stream are MP4: a film with
+            // MP3 sound stood still at 0:00, an MP4 with it was silent (measured 2026-12-30, macOS 27; the app's Jira EGA-311).
             return Decision(treatment: .transcodeAudio(.alac))
         case "opus", "vorbis":
             return Decision(treatment: .transcodeAudio(.alac))

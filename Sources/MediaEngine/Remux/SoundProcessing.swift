@@ -8,10 +8,10 @@ import Foundation
 /// not playing, built afresh, as a switch of the sound track that leaves the picture alone (the app's owner, 2026-11-23: before, a change
 /// needed a new session, which froze sound and picture).
 ///
-/// Which tracks it reaches: every track the engine converts anyway (FLAC, Opus, Vorbis, PCM, the DTS core and the like), AAC-LC with up
-/// to 5.1 channels (decoded by Apple's own AudioToolbox, as AVPlayer would), and AC-3 and E-AC-3 when the linked build has their
-/// decoders (the `audioFallback` profile; Apple's decoders trim their own delay so that pieces decoded one at a time would not join).
-/// Other tracks (HE-AAC, MP3, more than 5.1 channels of AAC) play as they are, without the processor: see
+/// Which tracks it reaches: every track the engine converts anyway (FLAC, MP3, Opus, Vorbis, PCM, the DTS core and the like), AAC-LC and
+/// HE-AAC with up to 5.1 channels (decoded by Apple's own AudioToolbox, as AVPlayer would), and AC-3 and E-AC-3 when the linked build has
+/// their decoders (the `audioFallback` profile; Apple's decoders trim their own delay so that pieces decoded one at a time would not join).
+/// Other tracks (more than 5.1 channels of AAC, its rarer kinds) play as they are, without the processor: see
 /// ``PlaybackSession/soundProcessorReaches(_:)``. An E-AC-3 track with Dolby Atmos keeps only its channels when it is processed.
 ///
 /// Films that the system plays by itself (an MP4 or MOV with formats AVPlayer reads, ``PlaybackPath/native``) are not served by the
@@ -45,19 +45,20 @@ enum SoundProcessing {
     enum Route: Equatable {
         /// The track is converted anyway: through the converter's own decoder.
         case converted
-        /// AAC-LC: decoded by AudioToolbox, then converted.
-        case system
+        /// AAC-LC, HE-AAC: decoded by AudioToolbox, then converted.
+        case system(SystemAAC)
         /// AC-3, E-AC-3: decoded by FFmpeg's decoder of the linked build, then converted.
         case ffmpeg
         /// Not reached: the track plays as it is.
         case none
     }
 
-    /// Whether a processor reaches this track, from what the probe says about it (``PlaybackSession/soundProcessorReaches(_:)``).
+    /// Whether a processor reaches this track, from what the probe says about it (``PlaybackSession/soundProcessorReaches(_:)`` before the
+    /// first player item).
     static func reaches(_ track: Track, transcodes: Bool) -> Bool {
         if transcodes { return true }
         switch track.codec.name {
-        case "aac": return [1, 2, 6].contains(track.audio?.channels ?? 0) && (track.codec.profile ?? "LC") == "LC"
+        case "aac": return [1, 2, 6].contains(track.audio?.channels ?? 0) && ["LC", "HE-AAC", "HE-AACv2"].contains(track.codec.profile ?? "LC")
         case "ac3": return avcodec_find_decoder(AV_CODEC_ID_AC3) != nil
         case "eac3": return avcodec_find_decoder(AV_CODEC_ID_EAC3) != nil
         default: return false
@@ -69,7 +70,7 @@ enum SoundProcessing {
         if transcodes { return .converted }
         switch codecName {
         case "aac":
-            return AudioTranscoder.systemDecodes(parameters) ? .system : .none
+            return SystemAAC(parameters).map(Route.system) ?? .none
         case "ac3", "eac3":
             return avcodec_find_decoder(parameters.pointee.codec_id) != nil ? .ffmpeg : .none
         default:

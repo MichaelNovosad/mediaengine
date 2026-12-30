@@ -169,13 +169,22 @@ struct PlaybackPlannerTests {
         func treatment(_ codec: String) -> TrackTreatment? {
             plan([video("h264", profile: "High", id: 100), audio(codec)], everything).tracks.last?.treatment
         }
-        for codec in ["aac", "ac3", "eac3", "alac", "mp3"] { #expect(treatment(codec) == .passthrough, "\(codec)") }
+        for codec in ["aac", "ac3", "eac3", "alac"] { #expect(treatment(codec) == .passthrough, "\(codec)") }
+        #expect(treatment("mp3") == .transcodeAudio(.alac), "Apple finds no MP3 track in an MP4")
         #expect(treatment("flac") == .transcodeAudio(.alac))
         #expect(treatment("pcm_s24le") == .transcodeAudio(.alac))
         #expect(treatment("opus") == .transcodeAudio(.alac))
         #expect(treatment("vorbis") == .transcodeAudio(.alac))
         #expect(treatment("dts") == .transcodeAudio(.alac))
         #expect(treatment("truehd") == .transcodeAudio(.alac))
+    }
+
+    @Test("an MP4 goes to the system's player as it is, but not with MP3 sound, which that player does not find")
+    func mp3InMP4() {
+        let mp4 = Container(kind: .mp4, formatName: "mov,mp4,m4a,3gp,3g2,mj2"), picture = video("h264", profile: "High", id: 100)
+        #expect(plan([picture, audio("aac")], in: mp4, coreOnly).path == .native)
+        let result = plan([picture, audio("mp3")], in: mp4, coreOnly)
+        #expect(result.path == .remux && result.requiredProfile.isEmpty && result.notes.isEmpty)
     }
 
     @Test("DTS-only audio keeps the video playable but warns about silence")

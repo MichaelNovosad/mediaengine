@@ -142,7 +142,6 @@ enum HLSPlaylists {
         case AV_CODEC_ID_AC3: return "ac-3"
         case AV_CODEC_ID_EAC3: return "ec-3"
         case AV_CODEC_ID_ALAC: return "alac"
-        case AV_CODEC_ID_MP3: return "mp4a.6B"
         case AV_CODEC_ID_FLAC: return "fLaC"
         default: return "mp4a.40.2"
         }

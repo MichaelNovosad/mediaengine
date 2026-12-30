@@ -28,6 +28,9 @@ final class AudioTranscoder: @unchecked Sendable {
         // with room, as for MP2 (2026-11-12; before this DTS was planned for conversion but never converted).
         case "dts", "ac3", "eac3": 0.1
         case "aac": 0.2
+        // The filter bank's overlap, and up to 511 bytes of a frame's data that lie in the frames before it (the "bit reservoir"): seven frames
+        // of 24 ms at 32 kbit/s.
+        case "mp3": 0.3
         default: 0
         }
     }
@@ -35,15 +38,6 @@ final class AudioTranscoder: @unchecked Sendable {
     /// Whether this codec can be transcoded segment by segment (with pre-roll where needed).
     static func canTranscode(_ codecName: String) -> Bool {
         canTranscodeStatelessly(codecName) || prerollSeconds(codecName) > 0
-    }
-
-    /// AAC-LC with one, two or six channels (``SoundProcessing/Route/system``): Apple's AudioToolbox decodes it in step with its packets
-    /// (measured 2026-11-19: 97 packets give 97 × 1024 samples, the first one where FFmpeg's decoder has it) and in FFmpeg's channel
-    /// order (5.1 comes out as L R C LFE Ls Rs whatever layout the input format claims). HE-AAC is left out: its delay was not measured.
-    static func systemDecodes(_ parameters: UnsafePointer<AVCodecParameters>) -> Bool {
-        guard parameters.pointee.codec_id == AV_CODEC_ID_AAC, [1, 2, 6].contains(parameters.pointee.ch_layout.nb_channels),
-              parameters.pointee.sample_rate > 0, let extra = parameters.pointee.extradata, parameters.pointee.extradata_size >= 2 else { return false }
-        return extra[0] >> 3 == 2                                              // audio object type 2: AAC-LC
     }
 
     let sampleRate: Int
@@ -54,22 +48,30 @@ final class AudioTranscoder: @unchecked Sendable {
     private let bitDepth: Int32
     /// Changes the decoded sound before it is encoded (``PlaybackSession/soundProcessor``).
     private let processor: (any SoundProcessor)?
-    /// Decoded by AudioToolbox instead of FFmpeg (``systemDecodes(_:)``).
-    private let systemDecoding: Bool
+    /// Decoded by AudioToolbox instead of FFmpeg.
+    private let systemAAC: SystemAAC?
+    /// Seconds of sound decoded before a piece and thrown away (``prerollSeconds(_:)``).
+    let prerollSeconds: Double
     /// FFmpeg's ALAC compression level for this source (``compressionLevel(codec:channels:sampleRate:bitDepth:)``).
     let compressionLevel: Int32
 
     init(parameters source: UnsafePointer<AVCodecParameters>, sourceTimeBase: Rational, processor: (any SoundProcessor)? = nil,
-         systemDecoding: Bool = false, level: Int32? = nil) throws {
+         systemAAC: SystemAAC? = nil, level: Int32? = nil) throws {
         self.processor = processor
-        self.systemDecoding = systemDecoding
+        self.systemAAC = systemAAC
+        prerollSeconds = systemAAC?.prerollSeconds ?? Self.prerollSeconds(String(cString: avcodec_get_name(source.pointee.codec_id)))
         guard let copy = avcodec_parameters_alloc(), avcodec_parameters_copy(copy, source) >= 0 else {
             throw MediaError.engine(detail: "could not copy audio parameters")
         }
         parameters = copy
         self.sourceTimeBase = sourceTimeBase
-        sampleRate = Int(source.pointee.sample_rate)
-        channels = Int(source.pointee.ch_layout.nb_channels)
+        sampleRate = systemAAC?.rate ?? Int(source.pointee.sample_rate)
+        channels = systemAAC?.channels ?? Int(source.pointee.ch_layout.nb_channels)
+        // HE-AAC version 2 is stored as one channel and sounds in two.
+        if channels != Int(source.pointee.ch_layout.nb_channels) {
+            av_channel_layout_uninit(&copy.pointee.ch_layout)
+            av_channel_layout_default(&copy.pointee.ch_layout, Int32(channels))
+        }
         guard sampleRate > 0, channels > 0 else { throw MediaError.corrupt(detail: "audio without sample rate or channels") }
         let depth = max(source.pointee.bits_per_raw_sample, source.pointee.bits_per_coded_sample)
         bitDepth = depth > 16 ? min(depth, 32) : 16
@@ -169,7 +171,7 @@ final class AudioTranscoder: @unchecked Sendable {
     /// (Opus, Vorbis) into the right state, and their audio is discarded.
     func transcode(_ packets: [MediaPacket], preroll: [MediaPacket] = [], stream: Int) throws -> [MediaPacket] {
         guard let first = packets.first else { return [] }
-        if systemDecoding { return try transcodeWithSystem(packets, preroll: preroll, stream: stream) }
+        if let systemAAC { return try transcodeWithSystem(systemAAC, packets, preroll: preroll, stream: stream) }
         guard let codec = avcodec_find_decoder(parameters.pointee.codec_id),
               let decoder = avcodec_alloc_context3(codec) else { throw MediaError.engine(detail: "no decoder") }
         defer { var context: UnsafeMutablePointer<AVCodecContext>? = decoder; avcodec_free_context(&context) }
@@ -321,11 +323,12 @@ final class AudioTranscoder: @unchecked Sendable {
 
     // MARK: AudioToolbox
 
-    /// AAC-LC through Apple's decoder: each packet gives its own samples at once (no delay to trim), so a fresh decoder per piece, with
-    /// the pre-roll before it, joins the pieces exactly. Only used with a processor (else the track is passed through untouched).
-    private func transcodeWithSystem(_ packets: [MediaPacket], preroll: [MediaPacket], stream: Int) throws -> [MediaPacket] {
+    /// AAC through Apple's decoder: a fresh decoder per piece, with the pre-roll before it, joins the pieces exactly. What the decoder still
+    /// holds after the pre-roll belongs to the time before the piece's first packet (HE-AAC): the piece begins that much earlier, where the
+    /// piece before it, which ends that much earlier too, stops. Only used with a processor (else the track is passed through untouched).
+    private func transcodeWithSystem(_ format: SystemAAC, _ packets: [MediaPacket], preroll: [MediaPacket], stream: Int) throws -> [MediaPacket] {
         guard let first = packets.first else { return [] }
-        let decoder = try SystemAACDecoder(parameters: parameters)
+        let decoder = try SystemAACDecoder(format)
         let encoder = try openEncoder()
         defer { var context: UnsafeMutablePointer<AVCodecContext>? = encoder; avcodec_free_context(&context) }
         let floats = try FloatToOutput(layout: encoder.pointee.ch_layout, format: outputFormat, sampleRate: sampleRate,
@@ -406,6 +409,7 @@ final class AudioTranscoder: @unchecked Sendable {
         }
 
         for packet in preroll { try decoder.decode(packet) { try take($0, warmingUp: true) } }
+        nextSample -= Int64(decoder.samplesHeld)
         for packet in packets {
             try decoder.decode(packet) { try take($0, warmingUp: false) }
             try encode(flush: false)
@@ -462,65 +466,5 @@ private final class FloatToOutput {
         }
         guard produced >= 0 else { throw MediaError.engine(detail: "resample failed") }
         for channel in 0..<channels { try append(channel, outputs[channel], Int(produced) * bytesPerSample) }
-    }
-}
-
-/// AAC-LC packets to planar float through AudioToolbox (``AudioTranscoder/systemDecodes(_:)``).
-private final class SystemAACDecoder {
-    private let converter: AVAudioConverter
-    private let compressed: AVAudioFormat
-    private let decoded: AVAudioFormat
-
-    init(parameters: UnsafePointer<AVCodecParameters>) throws {
-        let channels = parameters.pointee.ch_layout.nb_channels
-        let tag = channels == 1 ? kAudioChannelLayoutTag_Mono : channels == 2 ? kAudioChannelLayoutTag_Stereo : kAudioChannelLayoutTag_WAVE_5_1_A
-        var description = AudioStreamBasicDescription()
-        description.mSampleRate = Double(parameters.pointee.sample_rate)
-        description.mChannelsPerFrame = UInt32(channels)
-        description.mFormatID = kAudioFormatMPEG4AAC
-        description.mFramesPerPacket = 1024
-        // A compressed format of more than two channels needs a layout to exist; the decoder takes its own from the stream and maps it
-        // to the output's (measured: the same levels per channel whichever 5.1 layout the input names).
-        guard let layout = AVAudioChannelLayout(layoutTag: tag),
-              let compressed = AVAudioFormat(streamDescription: &description, channelLayout: layout),
-              let extra = parameters.pointee.extradata, parameters.pointee.extradata_size > 0 else {
-            throw MediaError.unsupported(detail: "this AAC track has no usable format")
-        }
-        compressed.magicCookie = Data(bytes: extra, count: Int(parameters.pointee.extradata_size))
-        let decoded = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: description.mSampleRate, interleaved: false, channelLayout: layout)
-        guard let converter = AVAudioConverter(from: compressed, to: decoded) else {
-            throw MediaError.unsupported(detail: "the system cannot decode this AAC track")
-        }
-        self.compressed = compressed
-        self.decoded = decoded
-        self.converter = converter
-    }
-
-    func decode(_ packet: MediaPacket, into sink: (AVAudioPCMBuffer) throws -> Void) throws {
-        guard !packet.data.isEmpty else { return }
-        let buffer = AVAudioCompressedBuffer(format: compressed, packetCapacity: 1, maximumPacketSize: packet.data.count)
-        packet.data.copyBytes(to: buffer.data.assumingMemoryBound(to: UInt8.self), count: packet.data.count)
-        buffer.byteLength = UInt32(packet.data.count)
-        buffer.packetCount = 1
-        buffer.packetDescriptions?[0] = AudioStreamPacketDescription(mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: UInt32(packet.data.count))
-        var given = false
-        try pull(into: sink) { status in
-            if given { status.pointee = .noDataNow; return nil }
-            given = true
-            status.pointee = .haveData
-            return buffer
-        }
-    }
-
-    private func pull(into sink: (AVAudioPCMBuffer) throws -> Void,
-                      input: @escaping (UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer?) throws {
-        while true {
-            guard let output = AVAudioPCMBuffer(pcmFormat: decoded, frameCapacity: 4096) else { return }
-            var error: NSError?
-            let status = converter.convert(to: output, error: &error) { _, inputStatus in input(inputStatus) }
-            if let error { throw MediaError.corrupt(detail: "audio decode failed: \(error.localizedDescription)") }
-            if output.frameLength > 0 { try sink(output) }
-            if status != .haveData || output.frameLength == 0 { return }
-        }
     }
 }

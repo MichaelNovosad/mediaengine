@@ -175,6 +175,23 @@ Ground rules for the day: start with `CLAUDE.md`, this file and the skills in `.
   was read from a network source, so the film is read once (the app's `docs/PLAN_2026-11-18.md` section 2). Status: the read cache
   done (Done 2026-11-19, Jira EGA-125); EGA-121 and EGA-120 done (Done 2026-11-19); the rest is app work.
 
+- 2026-12-30 **MP3 plays, and the sound processor reaches HE-AAC** (the app's Jira EGA-311). **Found on the way:** MP3 was passed through, and
+  AVFoundation sees no sound track in an MP4 with MP3 (the engine's pieces, and a plain or fragmented MP4 written by FFmpeg; a `.mov` and
+  a raw `.mp3` are fine; macOS 27.2). A film with MP3 sound stood still at 0:00 in AVPlayer, and an MP4 with it was silent. No fixture had MP3 (the
+  host tools have no encoder for it), so no test saw it. MP3 is now converted like Opus and Vorbis (`PlaybackPlanner`; 0.3 s of warm-up for
+  the bit reservoir), also in an MP4 and in the MP4 copy, and so it goes through the processor. **HE-AAC:** its header often reads as AAC-LC
+  with the addition behind it, and the processor took it for AAC-LC: the decoder failed, and with it the opening of the film while a processor was
+  set. `SystemAAC` reads the header (said first, behind, or only by the container's rate) and gives Apple's decoder the right format; `SystemAACDecoder`
+  has a file of its own. **Measured** (temporary programs, removed): packets of 2048 samples, the first gives 1086 and every later one sound that begins
+  962 samples earlier (`samplesHeld`); the same with each way to write the header; 5.1 in the same order as AAC-LC; with 1.1 s of warm-up a
+  piece is the whole's to the last bit for stereo, except the noise that SBR and PS make up (Apple's encoder repeats the SBR header once a second;
+  0.85 s is too little). FFmpeg's decoder, where built in, says two channels for mono HE-AAC, so the header's channels count. Copies that
+  cannot be made no longer stop the film: the track plays as it is, and `soundProcessorReaches(_:)` says so. **Evidence:** `SoundProcessorFormatsTests` 4
+  (sound made in the test, `GeneratedSound`: HE-AAC through Apple's encoder, MP3 frames by hand with a bit reservoir; mono, stereo, 5.1, version 2,
+  44.1 kHz), AVPlayer playing on with an added MP3, the planner; with the sound, copy and init segment suites 70 tests on `extended-plus`, and on core but
+  for the 3 known `MP4CopyTests`; a Matroska film and an MP4 with MP3 played in AVPlayer; public API check ok; exported. **Not checked:** by ear, a
+  real film with HE-AAC or MP3, an AVI with MP3. An added file that begins before 0 (an encoder's run-up) is up to one packet late in the first
+  piece (older, AAC-LC too: 21 ms, HE-AAC 43 ms).
 - 2026-12-08 (the app's owner, Part 1 of three: the app's `docs/PLAN_2026-12-04_CHECKS.md`) **Engine tests and checks:** tests for files
   with past bugs and no tests of their own (HLS playlists, the Matroska seeker, the init segment, the DVD title source), budgets held,
   a failing-server stand-in, the engine's `try?`, `timeUpdates` that polls while paused, a coverage run. Status: under way.
@@ -656,8 +673,8 @@ toolchain; none blocks the release.
   (FFmpeg's order) whatever layout the input format names (a compressed format of more than two channels needs one to exist); for AC-3
   and E-AC-3 it trims 256 samples at the start and gives 288 fewer at the end even after a flush, so pieces decoded one at a time would
   leave a gap at every join: those go to FFmpeg's decoders (their patents are marked expired in `profiles/audioFallback.json`), not
-  Apple's: an exception to Apple first, only while a processor is set. HE-AAC (delay not measured), MP3 and AAC with more than six
-  channels are not reached (they play as they are). Also found: the speech extractor's `SystemDecoder` makes its compressed format
+  Apple's: an exception to Apple first, only while a processor is set. HE-AAC, MP3 (both reached since 2026-12-30) and AAC with more
+  than six channels are not reached (they play as they are). Also found: the speech extractor's `SystemDecoder` makes its compressed format
   without a layout, which AVFoundation refuses for more than two channels: 5.1 AAC and AC-3 cannot be made into subtitles that way
   (not changed here). **Evidence:** `SoundProcessorTests` 3 (AAC pieces with their warm-up join into the whole within one 16-bit step, one
   millisecond apart at most as Matroska's times are; a gain of one half halves the FLAC samples, the warm-up adds no samples but runs

@@ -6,6 +6,9 @@
 
 - **2026-12-30: subtitles in a font of the person's own, and an expected text encoding** (the app's EGA-309). `SubtitleAppearance.fontFamily`: libass
   finds a font that the app registered for its process through CoreText, without `ass_add_font`; an unknown family counts as Helvetica.
+  libass knows a file only by its names for Windows (1 and 4), so a family that came as one light file or as a variable file that starts at Thin was
+  not found: `FontNames.forLibass` gives it the full name of the weight nearest to regular. Limit: libass 0.17.5 sets no variations, so a variable
+  font is drawn in the weight its file begins with, and bold does not change one that begins at Thin (it is thickened already).
   `SubtitleTrack.reading(expecting:)` takes the expected encoding only where the detector's own score is under 0.7 and the text is writing in it
   too; with the corpus and every older encoding expected in turn, no file that was read right is read wrong. `SubtitleAppearanceTests`, `EncodingTests`.
 - **2026-12-30: the sound of a film on another device of the Mac** (the app's EGA-301). `PlaybackController.audioOutputDeviceID`, on both paths

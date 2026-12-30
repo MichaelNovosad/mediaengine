@@ -171,13 +171,22 @@ final class ASSRenderCore {
     /// the outline of an appearance apply.
     var isPlain = false
 
+    /// The person's own font by the name libass knows (``FontNames``), looked up once for a family.
+    private var known: (family: String, name: String)?
+
+    private func ownFont(_ family: String?) -> String? {
+        guard let family else { return nil }
+        if known?.family != family { known = (family, FontNames.forLibass(family)) }
+        return known?.name
+    }
+
     /// The viewer's size and look over the file's styling (see ``SubtitleAppearance``). The next frame is drawn again.
     func setAppearance(_ appearance: SubtitleAppearance) {
         self.appearance = appearance
         guard let renderer else { return }
         ass_set_font_scale(renderer, appearance.scale * boost)
         let plain = SubtitleAppearance.Font.helvetica.family
-        let family = isPlain ? appearance.fontFamily ?? appearance.font.family : plain, bold = isPlain && appearance.bold, outline = isPlain ? appearance.outline : .thin
+        let family = isPlain ? ownFont(appearance.fontFamily) ?? appearance.font.family : plain, bold = isPlain && appearance.bold, outline = isPlain ? appearance.outline : .thin
         var bits: UInt32 = 0
         // The sizes of an override count for a script 288 high, and libass scales them.
         var style = ASS_Style()

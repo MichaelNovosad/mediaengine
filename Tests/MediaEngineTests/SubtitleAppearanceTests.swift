@@ -162,6 +162,44 @@ struct SubtitleAppearanceTests {
         #expect(core.render(atMilliseconds: 1000, width: 960, height: 540).rendered != nil)
     }
 
+    /// The block font as the light weight of a family that no file names as its own, like many a font file that is handed around.
+    private func lightFont(family: String) throws -> Data {
+        var font = try Data(contentsOf: Fixture.root.appendingPathComponent("Fixtures/src/BlockFont.ttf"))
+        func bytes(_ value: Int, _ count: Int) -> [UInt8] { (0..<count).reversed().map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
+        let names = [(1, "\(family) Light"), (2, "Regular"), (4, "\(family) Light"), (6, "\(family.filter { $0 != " " })-Light"), (16, family), (17, "Light")]
+        var records: [UInt8] = [], texts: [UInt8] = []
+        for (id, name) in names {
+            let text = name.utf16.flatMap { bytes(Int($0), 2) }
+            records += [3, 1, 0x409, id, text.count, texts.count].flatMap { bytes($0, 2) }
+            texts += text
+        }
+        let table = [0, names.count, 6 + records.count].flatMap { bytes($0, 2) } + records + texts
+        // The table directory: 12 bytes, then 16 for each table (its name, a checksum, where it is and how long).
+        let tables = Int(font[4]) << 8 | Int(font[5])
+        let entry = try #require((0..<tables).map { 12 + 16 * $0 }.first { font[$0..<$0 + 4].elementsEqual("name".utf8) })
+        let padded = table + [UInt8](repeating: 0, count: (4 - table.count % 4) % 4)
+        let sum = stride(from: 0, to: padded.count, by: 4).reduce(0) { sum, at in (sum + padded[at..<at + 4].reduce(0) { $0 << 8 | Int($1) }) & 0xFFFF_FFFF }
+        while font.count % 4 != 0 { font.append(0) }
+        font.replaceSubrange(entry + 4..<entry + 16, with: bytes(sum, 4) + bytes(font.count, 4) + bytes(table.count, 4))
+        return font + padded
+    }
+
+    @Test("a family of which there is only a light file is found by the name the system gives it (the app's EGA-309)")
+    func lightFontAlone() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).ttf")
+        try lightFont(family: "Harbour Blocks").write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil))
+        defer { CTFontManagerUnregisterFontsForURL(file as CFURL, .process, nil) }
+        #expect(FontNames.forLibass("Harbour Blocks") == "Harbour Blocks Light")
+        #expect(FontNames.forLibass("Georgia") == "Georgia" && FontNames.forLibass("No Font Of This Name") == "No Font Of This Name")
+        let (session, renderer) = try await renderer()
+        defer { renderer.close(); session.close() }
+        let plain = shot(renderer).rgba
+        renderer.appearance = SubtitleAppearance(fontFamily: "Harbour Blocks")
+        #expect(shot(renderer).rgba != plain)
+    }
+
     @Test("bold makes the letters heavier, and a line that ends its own bold goes on in the person's weight (EGA-236)")
     func bold() async throws {
         let (session, renderer) = try await renderer()

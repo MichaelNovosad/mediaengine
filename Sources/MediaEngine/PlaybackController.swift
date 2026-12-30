@@ -1,4 +1,7 @@
 import AVFoundation
+#if !os(macOS)
+import AVKit
+#endif
 import CoreGraphics
 import Foundation
 import Observation
@@ -511,6 +514,10 @@ public final class AVPlayerController: PlaybackController {
         let subtitle = overlayChoice ?? systemSubtitle
         overlay?.close(); overlay = nil; overlayChoice = nil
         next.allowedAudioSpatializationFormats = item.allowedAudioSpatializationFormats
+        #if !os(macOS)
+        // The app may have given the film a name and picture of its own (`describe` loaded AVKit, which this property comes from).
+        if item.responds(to: NSSelectorFromString("setExternalMetadata:")) { next.externalMetadata = item.externalMetadata }
+        #endif
         if let audio { try? await session.select(audio, on: next) }
         try? await session.deselectSubtitles(on: next)
         item = next

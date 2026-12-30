@@ -4,6 +4,9 @@
 
 ## Right now
 
+- **2026-12-30: a film keeps the name and picture the app gave it when AirPlay starts or ends** (the app's EGA-290). The controller makes a new
+  player item then, and `describe` gave it the file's own title again; `replace(with:)` takes the old item's `externalMetadata` over. Compiled for
+  iOS; not seen on an Apple TV. Exported to `dist/package`.
 - **2026-12-30: closing a session lets its file go** (the app's EGA-277). `FileByteSource` had no `close()` of its own: the file stayed open until
   the last reference to the source went, and an app whose screen held a closed player a little longer held the file with it (a drive with an open
   file cannot be ejected). `close()` now closes the file as soon as no read is under way, on a thread of its own, because closing a file on a

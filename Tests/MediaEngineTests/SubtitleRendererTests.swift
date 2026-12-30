@@ -6,7 +6,7 @@ import Testing
 
 private let size = CGSize(width: 640, height: 360)
 
-@Suite("Overlay subtitles in a session")
+@Suite("Overlay subtitles in a session", .fontsAreReady)
 struct OverlayChoiceTests {
     @Test("ASS tracks are offered for the overlay with the same names as in the player's menu; text tracks are not")
     func assChoices() async throws {
@@ -50,7 +50,7 @@ struct OverlayChoiceTests {
     }
 }
 
-@Suite("Overlay renderer: ASS from a container")
+@Suite("Overlay renderer: ASS from a container", .fontsAreReady)
 struct ASSOverlayTests {
     private func renderer() async throws -> (PlaybackSession, SubtitleRenderer) {
         let session = try await PlaybackSession(url: Fixture.url("fixture-ass-fx"))
@@ -153,7 +153,7 @@ struct ASSOverlayTests {
     }
 }
 
-@Suite("Overlay renderer: ASS file")
+@Suite("Overlay renderer: ASS file", .fontsAreReady)
 struct ExternalASSOverlayTests {
     private let events = ["Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\pos(0,0)}ABC"]
 
@@ -186,7 +186,7 @@ private final class FakeEvents: OverlayEventSource, @unchecked Sendable {
     }
 }
 
-@Suite("Overlay renderer: loading windows")
+@Suite("Overlay renderer: loading windows", .fontsAreReady)
 struct OverlayWindowTests {
     private func make(_ source: FakeEvents, offset: Double = 0) throws -> SubtitleRenderer {
         let script = assScript([])
@@ -245,7 +245,7 @@ struct OverlayWindowTests {
     }
 }
 
-@Suite("Overlay renderer: play lists")
+@Suite("Overlay renderer: play lists", .fontsAreReady)
 struct PlayListOverlayTests {
     private let openingUID = "a1a2a3a4a5a6a7a8a9aaabacadaeafb0"
 
@@ -282,7 +282,7 @@ struct PlayListOverlayTests {
     }
 }
 
-@Suite("Overlay renderer: SubRip and WebVTT")
+@Suite("Overlay renderer: SubRip and WebVTT", .fontsAreReady)
 struct TextOverlayTests {
     @Test("an external SRT file is drawn at the bottom centre, with the cues' times and its delay")
     func external() async throws {

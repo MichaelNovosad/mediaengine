@@ -4,7 +4,7 @@ import Testing
 @testable import MediaEngine
 
 /// Subtitles still being made while the film plays (the app's Jira EGA-167): a renderer that lines are given to as they come.
-@Suite("Subtitles drawn while they are made")
+@Suite("Subtitles drawn while they are made", .fontsAreReady)
 struct LiveSubtitleTests {
     private let size = CGSize(width: 640, height: 360)
 

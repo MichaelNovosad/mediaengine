@@ -121,7 +121,7 @@ private func line(_ text: String, start: String = "0:00:01.00", end: String = "0
     "Dialogue: 0,\(start),\(end),Default,,0,0,0,,\(text)"
 }
 
-@Suite("libass: what the renderer draws")
+@Suite("libass: what the renderer draws", .fontsAreReady)
 struct ASSRenderTests {
     @Test("an attached font is used: three solid blocks of the size the font says; without it the text is ordinary letters")
     func attachedFont() throws {

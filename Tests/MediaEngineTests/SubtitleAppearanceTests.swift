@@ -6,7 +6,7 @@ import Testing
 
 private let frameSize = CGSize(width: 960, height: 540)
 
-@Suite("Subtitle size, colour, background, font and outline")
+@Suite("Subtitle size, colour, background, font and outline", .fontsAreReady)
 struct SubtitleAppearanceTests {
     private func renderer() async throws -> (PlaybackSession, SubtitleRenderer) {
         let session = try await PlaybackSession(url: Fixture.url("fixture-basic"))

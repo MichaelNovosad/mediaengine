@@ -6,9 +6,10 @@
 
 - **2026-12-30: subtitles in a font of the person's own, and an expected text encoding** (the app's EGA-309). `SubtitleAppearance.fontFile`: the
   engine reads the family name out of the file (`FontFile`) and gives libass the file from memory. The first way, a font registered for the process
-  and found by its family through CoreText, was given up: registering while other threads look fonts up left all of them waiting for macOS's font
-  service (9 of 24 test runs hung, none of 10 without; the cause inside macOS is not known), and libass did not find a family that came as one light
-  or variable file. Never register fonts while something is drawn. Limit: libass 0.17.5 sets no variations, so a variable font is drawn in the
+  and found by its family through CoreText, was given up: libass did not find a family that came as one light or variable file. (The commit
+  `b3c40e4` gives another reason, that registering fonts makes the process hang. That was wrong.) What hung was a narrow test run: when the first font lookup of a
+  process happens on all of Swift's shared threads at once, macOS's font service never answers (a small program: 80 of 80 hung, none of 80 with
+  one lookup before). An app has drawn text on its main thread long before; the tests have the trait `.fontsAreReady` for it. Limit: libass 0.17.5 sets no variations, so a variable font is drawn in the
   weight its file begins with, and bold does not change one that begins at Thin (it is thickened already).
   `SubtitleTrack.reading(expecting:)` takes the expected encoding only where the detector's own score is under 0.7 and the text is writing in it
   too; with the corpus and every older encoding expected in turn, no file that was read right is read wrong. `SubtitleAppearanceTests`, `EncodingTests`.

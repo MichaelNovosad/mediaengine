@@ -7,7 +7,7 @@ private let size = CGSize(width: 640, height: 360)
 
 /// The picture all three tracks show: a 200 x 50 red box with a 20 x 30 white square near its left end (one transparent
 /// pixel around), at (100, 250) from 0.5 s to 2.0 s and at (300, 100) from 3.0 s to 4.5 s, in a 640 x 360 frame.
-@Suite("Picture subtitles (PGS, VobSub, DVB)")
+@Suite("Picture subtitles (PGS, VobSub, DVB)", .fontsAreReady)
 struct BitmapSubtitleTests {
     private func renderer(_ track: String) async throws -> (PlaybackSession, SubtitleRenderer) {
         let session = try await PlaybackSession(url: Fixture.url("fixture-bitmap"))

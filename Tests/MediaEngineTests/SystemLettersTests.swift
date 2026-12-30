@@ -5,7 +5,7 @@ import Testing
 @testable import MediaEngine
 
 /// Letters the system has only in a font libass cannot open: Chinese ones, and Japanese ones beside them.
-@Suite("Letters of the system's Chinese font")
+@Suite("Letters of the system's Chinese font", .fontsAreReady)
 struct SystemLettersTests {
     private func core(_ text: String, font: String = "Helvetica", fonts: [(name: String, data: Data)] = []) throws -> ASSRenderCore {
         let core = try #require(ASSRenderCore(fonts: fonts, storageSize: nil))

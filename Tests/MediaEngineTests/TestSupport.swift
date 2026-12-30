@@ -1,4 +1,5 @@
 import Darwin
+import CoreText
 import Foundation
 import Synchronization
 import Testing
@@ -38,6 +39,21 @@ struct SplitMix64: RandomNumberGenerator {
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         return z ^ (z >> 31)
     }
+}
+
+/// For every suite that draws text: one font lookup before its tests, which wait for it without holding a thread. When the first lookup of a
+/// process happens on all of Swift's shared threads at once, macOS's font service never answers and the run hangs (2026-12-30).
+struct FontsAreReady: SuiteTrait, TestTrait, TestScoping {
+    private static let lookup = Task { _ = CTFontCreateForString(CTFontCreateWithName("Helvetica" as CFString, 12, nil), "字" as CFString, CFRange(location: 0, length: 1)) }
+
+    func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void) async throws {
+        await Self.lookup.value
+        try await function()
+    }
+}
+
+extension Trait where Self == FontsAreReady {
+    static var fontsAreReady: Self { Self() }
 }
 
 enum Fixture {

@@ -5,7 +5,7 @@ import Testing
 
 /// A small picture on the screen (a wide film in a tall window): dialogue that can still be read, and dialogue below the picture (the app's
 /// Jira EGA-242). A script 360 lines high, its dialogue 20 of them, drawn with a font of solid blocks, one after the other in time.
-@Suite("Subtitles of a small picture: a least size and the room below")
+@Suite("Subtitles of a small picture: a least size and the room below", .fontsAreReady)
 struct SubtitleRoomTests {
     private static let picture = (width: 640, height: 360)
 

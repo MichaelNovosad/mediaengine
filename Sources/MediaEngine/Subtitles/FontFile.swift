@@ -2,9 +2,9 @@ import Foundation
 
 /// A font file of the person's own (``SubtitleAppearance/fontFile``), given to libass as it is.
 ///
-/// Why not by its name through the system: a font the app registers for its process (`CTFontManagerRegisterFontsForURL`) while other threads look
-/// fonts up can leave every one of them waiting for an answer of macOS's font service for good (2026-12-30: 9 of 24 test runs), and libass
-/// knows a file only by the names it has for Windows, which the system does not always show ("Family Light" is "Family" there).
+/// Not by its name through the system: libass knows a file only by the names it has for Windows, and the system shows others ("Family Light" is
+/// "Family" on every system, a variable font that starts at Thin is "Family Thin Regular" on iOS), so that such a font was not found. This way
+/// nothing has to be registered for the whole process either.
 struct FontFile {
     let url: URL
     let data: Data

@@ -4,6 +4,10 @@
 
 ## Right now
 
+- **2026-12-30: the sound of a film on another device of the Mac** (the app's EGA-301). `PlaybackController.audioOutputDeviceID`, on both paths
+  (`AVPlayer.audioOutputDeviceUniqueID`). Measured with a device private to a test program: the switch goes on without a stop, but when the device
+  goes away while it is in use, or the ID is unknown, the item fails for good (-11800, -12746), also after the ID is set back to `nil`. The host has
+  to make a new controller. `SoundDeviceTests`.
 - **2026-12-30: a film keeps the name and picture the app gave it when AirPlay starts or ends** (the app's EGA-290). The controller makes a new
   player item then, and `describe` gave it the file's own title again; `replace(with:)` takes the old item's `externalMetadata` over. Compiled for
   iOS; not seen on an Apple TV. Exported to `dist/package`.

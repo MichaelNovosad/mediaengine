@@ -66,6 +66,13 @@ public final class SoftwareController: PlaybackController {
         get { audio?.item.allowedAudioSpatializationFormats ?? .monoStereoAndMultichannel }
         set { audio?.item.allowedAudioSpatializationFormats = newValue }
     }
+    #if os(macOS)
+    /// For the sound, which an `AVPlayer` of its own plays; the picture keeps the time (``PlaybackController/audioOutputDeviceID``).
+    public var audioOutputDeviceID: String? {
+        get { audio?.player.audioOutputDeviceUniqueID }
+        set { audio?.player.audioOutputDeviceUniqueID = newValue }
+    }
+    #endif
     @ObservationIgnored private var wantedRate: Float = 1
     @ObservationIgnored private let videoEnded = LockedFlag()
     /// Set by the picture pipeline when the file could not be read again after its retries (a server that stayed away).

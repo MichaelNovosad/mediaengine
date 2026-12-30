@@ -23,6 +23,7 @@ All notable changes. The project follows `docs/VERSIONING.md`. Dates are the day
   deinterlacer, soft telecine durations, pixel aspect ratio, 8 to 16-bit planar YUV shown as 8 or 10-bit buffers with colour attachments.
 - Legacy containers: AVI, FLV, RealMedia, OGM, ASF, MPEG-PS and MPEG-TS probe, plan and play.
 - An AVI with Motion JPEG and no sound or PCM sound plays through AVPlayer as it is, from a file on the device only.
+- `PlaybackController.audioOutputDeviceID` (macOS) plays the sound through a chosen Core Audio device instead of the Mac's own.
 - `PlaybackController.setRate` takes speeds up to 4 for a film the system's player can scan by itself (`AVPlayerItem.canPlayFastForward`); others stay at 2.
 - A name and picture an app gives the player item (`externalMetadata`) stay when AirPlay starts or ends and the controller makes a new item.
 - `AVPlayerController.prepareToPlay()` loads the first pictures while the film is paused, for a player that takes another one's place on the screen.

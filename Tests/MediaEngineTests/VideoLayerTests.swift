@@ -45,3 +45,25 @@ struct SpatializationTests {
         }
     }
 }
+
+#if os(macOS)
+/// The device that plays the sound (the app's Jira EGA-301). Nothing is played: a made-up device would end the item.
+@Suite("Sound device")
+@MainActor
+struct SoundDeviceTests {
+    @Test("the player that plays the sound gets it, on both paths; nil is the Mac's own", arguments: ["fixture-basic", "fixture-mpeg2"])
+    func reachesThePlayer(name: String) async throws {
+        let session = try await PlaybackSession(url: Fixture.url(name))
+        guard session.info.playbackPlan.path != .unsupported else { return }                  // the software path needs the extended build
+        let controller = try await session.makeController()
+        controller.isMuted = true
+        defer { controller.close() }
+        #expect(controller.audioOutputDeviceID == nil)
+        controller.audioOutputDeviceID = "a-made-up-device"
+        if let native = controller as? AVPlayerController { #expect(native.player.audioOutputDeviceUniqueID == "a-made-up-device") }
+        #expect(controller.audioOutputDeviceID == "a-made-up-device", "\(controller.path)")
+        controller.audioOutputDeviceID = nil
+        #expect(controller.audioOutputDeviceID == nil)
+    }
+}
+#endif

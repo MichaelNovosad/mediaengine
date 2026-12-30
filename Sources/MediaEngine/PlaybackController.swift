@@ -82,6 +82,12 @@ public protocol PlaybackController: AnyObject, Observable {
     /// of the item that plays the sound). On iOS and macOS an app chooses only this; fixed or head-tracked is the person's choice in
     /// Control Center. The default leaves the system's own (video: mono, stereo and multichannel).
     var allowedAudioSpatialization: AVAudioSpatializationFormats { get set }
+    #if os(macOS)
+    /// The Core Audio device that plays the sound, by its unique ID (`kAudioDevicePropertyDeviceUID`); `nil`: the one the Mac uses. It may
+    /// change while the film plays. Give only a device that is connected: with any other, also one that is disconnected while it plays, the
+    /// system's player fails for good (error -11800, -12746), and the film needs a new controller.
+    var audioOutputDeviceID: String? { get set }
+    #endif
 
     /// Makes the sound go through the session's ``PlaybackSession/soundProcessor`` from where it plays (or, `processing` false, as
     /// the file has it), without touching the picture: after a change of the processor's settings (an equalizer).
@@ -157,6 +163,12 @@ public final class AVPlayerController: PlaybackController {
         get { item.allowedAudioSpatializationFormats }
         set { item.allowedAudioSpatializationFormats = newValue }
     }
+    #if os(macOS)
+    public var audioOutputDeviceID: String? {
+        get { player.audioOutputDeviceUniqueID }
+        set { player.audioOutputDeviceUniqueID = newValue }
+    }
+    #endif
 
     @ObservationIgnored private var ticker: Task<Void, Never>?
     /// Writes the item's own error log (`AVPlayerItemErrorLog`: documented status codes, domains and comments) to the system log, so

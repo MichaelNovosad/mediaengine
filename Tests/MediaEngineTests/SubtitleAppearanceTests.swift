@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 import Testing
 @testable import MediaEngine
@@ -134,6 +135,31 @@ struct SubtitleAppearanceTests {
         #expect(height > 0.85 && height < 1.15, "\(font.family) is \(height) as high as Helvetica")
         renderer.appearance = .standard
         #expect(shot(renderer).rgba == plain.rgba)
+    }
+
+    @Test("a font the app registered from a file, by its family; its missing letters come from the system, an unknown family is Helvetica (EGA-309)")
+    func ownFont() async throws {
+        // No computer has this font: its letters are rectangles.
+        let file = Fixture.root.appendingPathComponent("Fixtures/src/BlockFont.ttf") as CFURL
+        CTFontManagerRegisterFontsForURL(file, .process, nil)
+        defer { CTFontManagerUnregisterFontsForURL(file, .process, nil) }
+        let (session, renderer) = try await renderer()
+        defer { renderer.close(); session.close() }
+        let plain = shot(renderer).rgba
+        renderer.appearance = SubtitleAppearance(font: .georgia, fontFamily: "Media Blocks")
+        let blocks = shot(renderer).rgba
+        #expect(blocks != plain && !renderer.appearance.isStandard)
+        renderer.appearance = SubtitleAppearance(font: .georgia)
+        #expect(shot(renderer).rgba != blocks, "not simply Georgia")
+        renderer.appearance = SubtitleAppearance(fontFamily: "No Font Of This Name")
+        #expect(shot(renderer).rgba == plain)
+        renderer.appearance = .standard
+        #expect(shot(renderer).rgba == plain)
+        let core = try #require(ASSRenderCore(fonts: [], storageSize: nil))
+        core.isPlain = true
+        core.setAppearance(SubtitleAppearance(fontFamily: "Media Blocks"))
+        #expect(core.loadScript(Data(CueScript.script(cues: [SubtitleCue(start: 0, end: 2, text: "Привет")]).utf8)))
+        #expect(core.render(atMilliseconds: 1000, width: 960, height: 540).rendered != nil)
     }
 
     @Test("bold makes the letters heavier, and a line that ends its own bold goes on in the person's weight (EGA-236)")

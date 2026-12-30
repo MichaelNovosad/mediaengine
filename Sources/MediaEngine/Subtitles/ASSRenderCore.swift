@@ -176,7 +176,8 @@ final class ASSRenderCore {
         self.appearance = appearance
         guard let renderer else { return }
         ass_set_font_scale(renderer, appearance.scale * boost)
-        let font = isPlain ? appearance.font : .helvetica, bold = isPlain && appearance.bold, outline = isPlain ? appearance.outline : .thin
+        let plain = SubtitleAppearance.Font.helvetica.family
+        let family = isPlain ? appearance.fontFamily ?? appearance.font.family : plain, bold = isPlain && appearance.bold, outline = isPlain ? appearance.outline : .thin
         var bits: UInt32 = 0
         // The sizes of an override count for a script 288 high, and libass scales them.
         var style = ASS_Style()
@@ -206,14 +207,14 @@ final class ASSRenderCore {
             style.Shadow = outline == .none ? 0 : Self.plainShadow
             bits |= ASS_OVERRIDE_BIT_BORDER.rawValue
         }
-        if font != .helvetica { bits |= ASS_OVERRIDE_BIT_FONT_NAME.rawValue }
+        if family != plain { bits |= ASS_OVERRIDE_BIT_FONT_NAME.rawValue }
         if bold {
             style.Bold = 1
             bits |= ASS_OVERRIDE_BIT_ATTRIBUTES.rawValue
         }
         if bits != 0 {
             style.Name = strdup("")
-            style.FontName = strdup(font.family)
+            style.FontName = strdup(family)
             ass_set_selective_style_override(renderer, &style)       // copies the font's name
             free(style.Name)
             free(style.FontName)

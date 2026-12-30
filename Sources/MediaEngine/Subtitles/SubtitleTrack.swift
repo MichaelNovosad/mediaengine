@@ -86,6 +86,14 @@ public struct SubtitleTrack: Sendable, Equatable {
         return track
     }
 
+    /// The same file, read with the encoding that the person's files usually have where its own text leaves doubt. A Unicode file, one whose
+    /// text clearly is in another encoding, and one of pictures stay as they are.
+    public func reading(expecting encoding: TextEncoding) throws -> SubtitleTrack {
+        guard !isBitmap else { return self }
+        let likely = TextEncodingDetector.detect(bytes, expecting: encoding)
+        return likely == self.encoding ? self : try reading(as: likely)
+    }
+
     private init(data: Data, name: String, language: Locale.Language?, title: String?, encoding: TextEncoding?, delay: TimeInterval,
                  forced: Bool?, hearingImpaired: Bool?, repairs: Bool) throws {
         guard data.count <= Self.sizeLimit else { throw MediaError.unsupported(detail: "the subtitle file is too large") }

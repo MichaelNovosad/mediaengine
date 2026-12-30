@@ -4,6 +4,10 @@
 
 ## Right now
 
+- **2026-12-30: subtitles in a font of the person's own, and an expected text encoding** (the app's EGA-309). `SubtitleAppearance.fontFamily`: libass
+  finds a font that the app registered for its process through CoreText, without `ass_add_font`; an unknown family counts as Helvetica.
+  `SubtitleTrack.reading(expecting:)` takes the expected encoding only where the detector's own score is under 0.7 and the text is writing in it
+  too; with the corpus and every older encoding expected in turn, no file that was read right is read wrong. `SubtitleAppearanceTests`, `EncodingTests`.
 - **2026-12-30: the sound of a film on another device of the Mac** (the app's EGA-301). `PlaybackController.audioOutputDeviceID`, on both paths
   (`AVPlayer.audioOutputDeviceUniqueID`). Measured with a device private to a test program: the switch goes on without a stop, but when the device
   goes away while it is in use, or the ID is unknown, the item fails for good (-11800, -12746), also after the ID is set back to `nil`. The host has

@@ -55,6 +55,31 @@ struct EncodingTests {
         #expect(misses.count <= 3, "wrong on short samples: \(misses)")
     }
 
+    @Test("a file is read with the encoding the person's files have only where its own text leaves doubt (EGA-309)")
+    func expected() throws {
+        // Romanian in Windows-1250 is close to Western European writing: "ã" for "ă".
+        let line = "Vă rog, lasă-mă să plec acasă."
+        let bytes = try #require(TextEncoding.windows1250.encode(line))
+        #expect(TextEncodingDetector.detect(bytes) != .windows1250, "the test needs a line that is guessed wrong")
+        #expect(TextEncodingDetector.detect(bytes, expecting: .windows1250).decode(bytes) == line)
+        let track = try SubtitleTrack(data: Data("1\n00:00:01,000 --> 00:00:02,000\n".utf8) + bytes, name: "Film.srt")
+        #expect(try track.reading(expecting: .windows1250).cues.first?.text.contains(line) == true)
+        #expect(try track.reading(expecting: .windows1251) == track, "not Cyrillic")
+        // A film's worth of text says what it is, whatever is expected.
+        var misses: [String] = []
+        for (language, encodings) in Self.corpus {
+            let original = try Self.text(language)
+            for encoding in encodings {
+                let bytes = try #require(encoding.encode(original))
+                for expected in TextEncodingDetector.legacy where TextEncodingDetector.detect(bytes, expecting: expected).decode(bytes) != original {
+                    misses.append("\(language)/\(encoding.rawValue) expecting \(expected.rawValue)")
+                }
+            }
+            #expect(TextEncodingDetector.detect(Data(original.utf8), expecting: .windows1251) == .utf8)
+        }
+        #expect(misses.isEmpty, "\(misses.count): \(misses)")
+    }
+
     @Test("Unicode in all its forms, with and without a byte order mark")
     func unicode() throws {
         let text = try Self.text("ru") + (try Self.text("ja"))

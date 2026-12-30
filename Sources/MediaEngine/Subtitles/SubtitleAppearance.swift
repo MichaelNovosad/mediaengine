@@ -64,6 +64,10 @@ public struct SubtitleAppearance: Equatable, Sendable {
     /// less lets it through). `nil`: no box, the file's outline and shadow. A box that is wholly clear counts as none.
     public var box: UInt32?
     public var font: Font
+    /// The family of any other font, in place of ``font``: one the device has, or one the app registered from a file
+    /// (`CTFontManagerRegisterFontsForURL`, scope `.process`). Letters it lacks come from the system's fonts, and a family that isn't there
+    /// counts as Helvetica. `nil`: ``font``.
+    public var fontFamily: String?
     public var bold: Bool
     public var outline: Outline
     /// The least height of a line of dialogue at a ``scale`` of 1, as a share of the frame's height, for a picture so small on the screen
@@ -75,11 +79,12 @@ public struct SubtitleAppearance: Equatable, Sendable {
     public var leastLineHeight: Double?
 
     public init(scale: Double = 1, color: UInt32? = nil, box: UInt32? = nil, font: Font = .helvetica, bold: Bool = false, outline: Outline = .thin,
-                leastLineHeight: Double? = nil) {
+                leastLineHeight: Double? = nil, fontFamily: String? = nil) {
         self.scale = scale.isFinite ? min(max(scale, Self.scaleRange.lowerBound), Self.scaleRange.upperBound) : 1
         self.color = color.map { $0 & 0xFFFFFF }
         self.box = box.flatMap { $0 & 0xFF == 0 ? nil : $0 }
         self.font = font
+        self.fontFamily = fontFamily.flatMap { $0.isEmpty ? nil : $0 }
         self.bold = bold
         self.outline = outline
         self.leastLineHeight = leastLineHeight.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
@@ -92,6 +97,6 @@ public struct SubtitleAppearance: Equatable, Sendable {
 
     public static let standard = SubtitleAppearance()
 
-    public var isStandard: Bool { abs(scale - 1) < 0.001 && color == nil && box == nil && font == .helvetica && !bold && outline == .thin
+    public var isStandard: Bool { abs(scale - 1) < 0.001 && color == nil && box == nil && font == .helvetica && fontFamily == nil && !bold && outline == .thin
         && leastLineHeight == nil }
 }

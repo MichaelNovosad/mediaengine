@@ -167,6 +167,18 @@ enum TextEncodingDetector {
         return best?.encoding ?? .windows1252
     }
 
+    /// The encoding of a file that probably has the `expected` one, as the person's other files had. What the bytes say goes first: Unicode, and
+    /// an older encoding whose text fits its languages well. The expected one is taken where that is a guess (Romanian in Windows-1250 reads
+    /// nearly as well as Western European) and the text is writing in it too.
+    static func detect(_ data: Data, expecting expected: TextEncoding) -> TextEncoding {
+        let found = detect(data)
+        guard found != expected, legacy.contains(found), legacy.contains(expected) else { return found }
+        let bytes = data.prefix(1 << 20)
+        guard let text = expected.decode(bytes), Plausibility.score(text, encoding: expected, byLanguage: false) >= 0.5 else { return found }
+        let sure = found.decode(bytes).map { Plausibility.score($0, encoding: found) } ?? 0
+        return sure < 0.7 || Plausibility.score(text, encoding: expected) >= sure ? expected : found
+    }
+
     /// UTF-16 text without a mark has a zero byte next to nearly every ASCII character.
     private static func utf16WithoutMark(_ bytes: [UInt8]) -> TextEncoding? {
         guard bytes.count >= 8, bytes.count % 2 == 0 else { return nil }
@@ -221,7 +233,8 @@ private enum Plausibility {
 
     // MARK: Scoring
 
-    static func score(_ text: String, encoding: TextEncoding) -> Double {
+    /// `byLanguage` false: only whether it is writing at all, not whether its accented letters fit the languages of the encoding.
+    static func score(_ text: String, encoding: TextEncoding, byLanguage: Bool = true) -> Double {
         var nonASCII = 0, letters = 0, asciiLetters = 0, neutral = 0, bad = 0
         var families: [Family: Int] = [:]
         var lower = 0, upper = 0, flips = 0
@@ -293,7 +306,7 @@ private enum Plausibility {
             // as Latin-1 turn nearly every letter into an accented one.
             let share = Double(accented.count) / Double(accented.count + asciiLetters)
             score *= min(1, max(0, 1 - (share - 0.15) / 0.25))
-            score *= latinLikelihood(accented, encoding: encoding)
+            if byLanguage { score *= latinLikelihood(accented, encoding: encoding) }
         default:
             break
         }

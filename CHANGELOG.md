@@ -18,6 +18,8 @@ All notable changes. The project follows `docs/VERSIONING.md`. Dates are the day
   film without its black bars, and the pictures around the current place are kept packed instead of as images.
 - For a small picture on the screen: `SubtitleAppearance.leastLineHeight` enlarges dialogue that is too small to read and leaves an ASS file's
   signs alone, and `SubtitleRenderer.frame(at:size:roomBelow:)` puts dialogue into the black below the picture when two lines fit there.
+- `SubtitleAppearance.fontFamily` draws plain subtitles in any font the device has or the app registered from a file, in place of one of the four.
+- `SubtitleTrack.reading(expecting:)` reads a file with the encoding a person's files usually have, only where the file's own text leaves doubt.
 - `PlaybackController`, `AVPlayerController`, `SoftwareController`, `MediaVideoView`: one object for every path.
 - Software player (extended variant): MPEG-1/2/4, WMV, Flash video, RealVideo, VP8, VP9 and AV1 (dav1d) decoded by the engine, own
   deinterlacer, soft telecine durations, pixel aspect ratio, 8 to 16-bit planar YUV shown as 8 or 10-bit buffers with colour attachments.
